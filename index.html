@@ -138,15 +138,40 @@ html.app-standalone #editor input,
 html.app-standalone #editor textarea,
 html.app-standalone #joinCode{font-size:max(16px,1rem)}
 </style>
+<style>
+#accessGate,#invitePanel{background:#172b40;border:1px solid #405b74;border-radius:1rem;padding:1rem;margin:.7rem 0}
+#accessGate p,#invitePanel p{color:#d4dfeb;font-size:.95rem}
+#hostLogin{margin:.5rem 0}
+#hostForm{display:grid;gap:.55rem;margin-top:.7rem}
+#hostForm input,#inviteUrl{min-width:0;width:100%;font:inherit;font-size:1rem;padding:.65rem;border:1px solid #af9a6d;border-radius:.55rem;background:#f4ecd8;color:#152438}
+#invitePanel h2{font-size:1.1rem;margin:.2rem 0}
+#hostForm button{background:#dcc38c;color:#172334}
+</style>
 <script id="embeddedWordPool" type="application/json">[]</script>
 </head>
 <body>
 <main>
 <h1>Agententisch</h1>
-<header id="roomBar"><div id="roomInfo"><span>Raum <b id="code"></b></span><span id="connection">Verbinde …</span></div><nav><button id="share">Link teilen</button><button id="join">Raum wechseln</button></nav></header>
+<header id="roomBar"><div id="roomInfo"><span>Raum <b id="code"></b></span><span id="connection">Verbinde …</span></div><nav><button id="share" hidden>Einladung erstellen</button><button id="join" hidden>Raum wechseln</button><button id="signOutHost" hidden>Abmelden</button></nav></header>
 <p id="joinBox" hidden><input id="joinCode" maxlength="12" placeholder="Raumcode" aria-label="Raumcode"><button id="joinGo">Beitreten</button></p>
 <p id="status" role="status">Verbinde mit dem Tisch …</p>
-<section id="pick" class="roles">
+<section id="accessGate">
+  <p id="accessStatus" role="status">Zugang wird geprüft …</p>
+  <details id="hostLogin" hidden><summary>Gastgeber anmelden</summary>
+    <form id="hostForm">
+      <label for="hostEmail">E-Mail</label><input id="hostEmail" type="email" autocomplete="username" required>
+      <label for="hostPassword">Passwort</label><input id="hostPassword" type="password" autocomplete="current-password" required>
+      <button id="hostSubmit" type="submit">Anmelden</button>
+    </form>
+  </details>
+  <nav><button id="retryAccess" hidden>Erneut versuchen</button></nav>
+</section>
+<section id="invitePanel" hidden>
+  <h2>Einladungslink</h2><p id="inviteInfo"></p>
+  <input id="inviteUrl" type="url" readonly aria-label="Einladungslink">
+  <nav><button id="copyInvite" class="primary">Link kopieren</button><button id="nativeInvite">Teilen</button><button id="closeInvite">Schließen</button></nav>
+</section>
+<section id="pick" class="roles" hidden>
 <button data-role="rate">🔍 Ich rate mit<small>Du siehst die Wörter und deckst Karten ab.</small></button>
 <button data-role="chef">🕵️ Ich bin Geheimdienstchef<small>Du siehst die geheime Codekarte. Nicht den Ratenden zeigen!</small></button>
 </section>
@@ -188,7 +213,8 @@ html.app-standalone #joinCode{font-size:max(16px,1rem)}
 <button data-k="go">Karte aufdecken</button><button data-k="r">▲ Rot</button><button data-k="b">● Blau</button><button data-k="n">■ Unbeteiligt</button><button data-k="a">✖ Attentäter</button><button data-k="">Wieder zudecken</button><button data-k="x">Schließen</button></dialog>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getDatabase,ref,set,update,remove,onValue,goOffline,goOnline} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {getDatabase,ref,set,update,remove,onValue,get,serverTimestamp,goOffline,goOnline} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signInAnonymously,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 // Save the static document before any game state or generated inputs are inserted.
 const EXPORT_TEMPLATE="<!doctype html>\n"+document.documentElement.outerHTML;
 const app=initializeApp({
@@ -200,10 +226,14 @@ const app=initializeApp({
   messagingSenderId:"178586768360",
   appId:"1:178586768360:web:c85ee2efb85e5721f90a5d"
 });
-const db=getDatabase(app);
+const db=getDatabase(app),auth=getAuth(app);
 const $=id=>document.getElementById(id);
 const NAMES={r:"▲ Rot",b:"● Blau",n:"■ Neutral",a:"✖ Attentäter"};
 let role=null,typing=false,game=null,covers={},sel=0,selectedGame=null,draftKey="",draftGame=null,connected=false,busy=false,idleTimer=null,paused=false;
+let admitted=false,isHost=false,accessBusy=false,roomUnsub=null,connUnsub=null,offsetUnsub=null,sessionTimer=null,inviteTimer=null,serverOffset=0,sessionUntil=0,inviteUntil=0;
+const SESSION_MS=6*60*60*1000, INVITE_MS=10*60*1000;
+const serverNow=()=>Date.now()+serverOffset;
+const canUseRoom=()=>admitted&&(isHost||sessionUntil>serverNow());
 const inputs=[...Array(25)].map((_,i)=>{const e=document.createElement("input");e.setAttribute("aria-label",`Reihe ${(i/5|0)+1}, Karte ${i%5+1}`);e.maxLength=30;$("inputs").append(e);return e});
 const say=t=>$("status").textContent=t;
 const kind=i=>covers[i]&&game&&covers[i].g===game.id?covers[i].k:"";
@@ -212,8 +242,9 @@ const editorSay=t=>{$("editorFeedback").textContent=t};
 const renderEditor=()=>{const n=inputs.filter(e=>e.value.trim()).length;editorSay(n+" von 25 Wörtern eingegeben");$("save").disabled=!connected||busy||n!==25};
 inputs.forEach(e=>e.addEventListener("input",renderEditor));
 function refreshConnection(){
-  $("connection").textContent=connected?"Live":paused?"Pausiert":"Keine Verbindung";
-  $("connection").classList.toggle("online",connected);
+  $("connection").textContent=!admitted?"Geschützt":connected?"Live":paused?"Pausiert":"Keine Verbindung";
+  $("connection").classList.toggle("online",connected&&admitted);
+  $("share").disabled=!isHost||!admitted||!connected||busy;
   for(const id of ["clear","del","draw","type"])$(id).disabled=!connected||busy;
   $("save").disabled=!connected||busy||inputs.some(e=>!e.value.trim());
 }
@@ -323,7 +354,7 @@ function render(){
     :typing?`Codekarte: Rot ${all.r}, Blau ${all.b}`
     :key()?`Noch offen: Rot ${Math.max(0,all.r-done.r)}, Blau ${Math.max(0,all.b-done.b)}`
     :`Abgedeckt: Rot ${done.r}, Blau ${done.b}`;
-  $("clear").hidden=$("del").hidden=!game;
+  $("clear").hidden=!game; $("del").hidden=!game||!isHost;
   $("chefTools").hidden=!chef||!game;
   $("type").textContent=typing?"Codekarte speichern":"Codekarte abtippen";$("cancelKey").hidden=!typing;refreshConnection();
 }
@@ -340,6 +371,7 @@ async function tap(i,w){
   $("dlg").showModal();
 }
 function setRole(r){
+  if(!canUseRoom())return;
   role=r;typing=false;draftKey="";draftGame=null;
   try{localStorage.setItem("role",r||"")}catch(e){}
   $("pick").hidden=!!r;$("play").hidden=!r;$("editor").hidden=true;render();
@@ -373,16 +405,23 @@ $("draw").onclick=async()=>{
 };
 const fail=()=>say("Speichern hat nicht geklappt. Prüfe die Internetverbindung und die Firebase-Regeln.");
 async function write(fn){
-  if(busy||!connected){say("Momentan keine Verbindung oder ein Speichervorgang läuft.");return false}
+  if(busy||!connected||!canUseRoom()){say("Momentan keine Verbindung, keine gültige Berechtigung oder ein Speichervorgang läuft.");return false}
   busy=true;render();
   try{await fn();return true}catch(e){fail();return false}finally{busy=false;render()}
 }
 const newCode=()=>[...crypto.getRandomValues(new Uint8Array(6))].map(x=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x%32]).join("");
 const clean=c=>(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,12);
-let code=clean(location.hash);
-if(code.length<6)code=newCode();
-history.replaceState(null,"","#"+code);
-const room=ref(db,"rooms/"+code);
+const parseHash=h=>{
+  const m=String(h||"").replace(/^#/,"").match(/^([A-Z0-9]{6,12})(?:\.([a-f0-9]{48}))?$/i);
+  return m?{code:m[1].toUpperCase(),token:(m[2]||"").toLowerCase()}:{code:"",token:""};
+};
+const initialHash=parseHash(location.hash);
+let code=initialHash.code||newCode(),inviteToken=initialHash.token;
+const room=ref(db,"rooms/"+code), accessRef=ref(db,"roomAccess/"+code);
+const token48=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
+function localRole(){
+  try{const r=localStorage.getItem("role");return r==="chef"||r==="rate"?r:null}catch(e){return null}
+}
 async function setCover(i,k){
   if(!game||selectedGame!==game.id){say("Die Runde wurde geändert. Bitte Karte erneut wählen.");return}
   if(kind(i)===k)return;
@@ -415,33 +454,156 @@ $("import").onclick=()=>{
   inputs.forEach((e,i)=>e.value=w[i]==="???"?"":w[i].slice(0,30));
   renderEditor();editorSay("Bitte prüfe alle 25 Felder. Unleserliche Karten müssen ergänzt werden.");
 };
-$("share").onclick=async()=>{
-  try{if(navigator.share)await navigator.share({title:"Agententisch",url:location.href});else{if(await copyText(location.href))say("Link kopiert.");else say("Teile den Raumcode "+code+".")}}
-  catch(e){say("Teile den Raumcode "+code+".")}
+// Host and guest entry; no database listener for visitors without a valid room.
+function gate(message,allowHost=true,retry=false){
+  admitted=false;connected=false;
+  if(roomUnsub){roomUnsub();roomUnsub=null}
+  if(connUnsub){connUnsub();connUnsub=null}
+  if(offsetUnsub){offsetUnsub();offsetUnsub=null}
+  clearTimeout(sessionTimer);clearTimeout(inviteTimer);clearTimeout(idleTimer);
+  game=null;covers={};typing=false;draftKey="";draftGame=null;
+  if($("dlg").open)$("dlg").close();
+  $("accessGate").hidden=false;$("accessStatus").textContent=message;
+  $("hostLogin").hidden=!allowHost;$("retryAccess").hidden=!retry;
+  $("pick").hidden=$("play").hidden=$("editor").hidden=true;
+  $("share").hidden=$("join").hidden=$("signOutHost").hidden=true;
+  $("invitePanel").hidden=true;
+  $("code").textContent=initialHash.code||"–";say(message);render();
+}
+function armExpiry(){
+  clearTimeout(sessionTimer);
+  if(isHost||!admitted)return;
+  const left=sessionUntil-serverNow();
+  if(left<=0){gate("Die Spielberechtigung ist abgelaufen. Bitte fordere eine neue Einladung an.");return}
+  sessionTimer=setTimeout(armExpiry,Math.min(left+50,2147483647));
+}
+async function hostCheck(user){
+  if(!user||user.isAnonymous)return false;
+  try{await get(ref(db,"hostCheck"));return true}catch(e){return false}
+}
+async function newSession(){
+  const now=serverNow();
+  await set(accessRef,{startedAt:serverTimestamp(),sessionUntil:now+SESSION_MS,inviteToken:"",inviteUntil:0});
+}
+async function ensureSession(){
+  const d=(await get(accessRef)).val();
+  if(!d||!Number.isFinite(d.sessionUntil)||d.sessionUntil<=serverNow()+1000)await newSession();
+}
+async function guestJoin(user){
+  if(!initialHash.code)throw Error("no-room");
+  const untilRef=ref(db,"roomAccess/"+code+"/sessionUntil");
+  let until;
+  try{until=(await get(untilRef)).val()}catch(e){}
+  if(!Number.isFinite(until)||until<=serverNow()){
+    if(!inviteToken)throw Error("no-invite");
+    // The rules verify the token, both deadlines and a server timestamp before accepting this membership.
+    await set(ref(db,"roomMembers/"+code+"/"+user.uid),{token:inviteToken,joinedAt:serverTimestamp()});
+    until=(await get(untilRef)).val();
+  }
+  if(!Number.isFinite(until)||until<=serverNow())throw Error("expired");
+  sessionUntil=until;
+}
+function enter(){
+  admitted=true;inviteToken="";
+  history.replaceState(null,"","#"+code);$("code").textContent=code;
+  $("accessGate").hidden=true;$("share").hidden=$("join").hidden=$("signOutHost").hidden=!isHost;
+  $("retryAccess").hidden=true;
+  setRole(localRole());armExpiry();
+  offsetUnsub=onValue(ref(db,".info/serverTimeOffset"),snap=>{serverOffset=Number(snap.val())||0;armExpiry()});
+  connUnsub=onValue(ref(db,".info/connected"),snap=>{
+    connected=snap.val()===true&&canUseRoom();
+    if(admitted)say(connected?"Live-Verbindung hergestellt.":paused?"Synchronisierung pausiert.":"Verbindung wird aufgebaut …");render();
+  });
+  roomUnsub=onValue(room,snap=>{
+    if(!canUseRoom())return;
+    const d=snap.val();
+    game=d&&Array.isArray(d.words)?{id:d.id,words:d.words.slice(0,25).map(String),key:/^[rbna]{25}$/.test(d.key)?d.key:""}:null;
+    covers={raw:d?.covers};
+    for(const [n,v] of Object.entries(d?.covers||{}))covers[n.slice(1)]={g:v.g,k:NAMES[v.k]?v.k:""};
+    if(typing&&game?.id!==draftGame){typing=false;draftKey="";draftGame=null;say("Die Runde wurde auf einem anderen Gerät geändert.")}
+    render();
+  },()=>gate("Kein Zugriff auf diesen Raum. Bitte nutze eine gültige Einladung oder melde dich als Gastgeber an.",true,true));
+}
+async function openAccess(){
+  if(accessBusy)return;accessBusy=true;
+  gate("Zugang wird geprüft …",false,false);
+  if(paused){paused=false;goOnline(db)}
+  try{
+    let user=auth.currentUser;
+    isHost=await hostCheck(user);
+    if(isHost){
+      serverOffset=Number((await get(ref(db,".info/serverTimeOffset"))).val())||0;
+      await ensureSession();enter();return;
+    }
+    if(!initialHash.code){gate("Öffne eine Einladung, um mitzuspielen, oder melde dich als Gastgeber an.");return}
+    if(!user&&!inviteToken){gate("Für diesen Raum brauchst du eine gültige Einladung.");return}
+    if(!user){user=(await signInAnonymously(auth)).user}
+    if(!user.isAnonymous&&!isHost){gate("Dieses Konto ist nicht als Gastgeber freigeschaltet. Melde dich mit dem richtigen Gastgeberkonto an.");return}
+    serverOffset=Number((await get(ref(db,".info/serverTimeOffset"))).val())||0;
+    await guestJoin(user);enter();
+  }catch(e){gate("Einladung ungültig, abgelaufen oder Verbindung fehlgeschlagen. Bitte lass dir eine neue Einladung schicken.",true,true)}
+  finally{accessBusy=false}
+}
+$("hostForm").onsubmit=async e=>{
+  e.preventDefault();if(accessBusy)return;accessBusy=true;$("hostSubmit").disabled=true;
+  try{
+    const c=await signInWithEmailAndPassword(auth,$("hostEmail").value.trim(),$("hostPassword").value);
+    $("hostPassword").value="";
+    if(!await hostCheck(c.user)){await signOut(auth);throw Error("not-host")}
+  }catch(e){$("accessStatus").textContent="Anmeldung fehlgeschlagen. E-Mail, Passwort und Gastgeber-UID in den Firebase-Regeln prüfen.";return}
+  finally{accessBusy=false;$("hostSubmit").disabled=false}
+  await openAccess();
 };
-$("join").onclick=()=>$("joinBox").hidden=!$("joinBox").hidden;
+$("retryAccess").onclick=()=>openAccess();
+$("signOutHost").onclick=async()=>{try{await signOut(auth)}finally{location.hash="";location.reload()}};
+function inviteCountdown(){
+  clearTimeout(inviteTimer);
+  const remaining=Math.max(0,inviteUntil-serverNow());
+  $("inviteInfo").textContent=remaining>0?"Einladung gültig für "+Math.ceil(remaining/60000)+" Min. · Bereits beigetretene Gäste können weiterspielen.":"Einladung abgelaufen – erstelle eine neue Einladung.";
+  $("copyInvite").disabled=$("nativeInvite").disabled=remaining<=0;
+  if(remaining>0)inviteTimer=setTimeout(inviteCountdown,Math.min(remaining+10,10000));
+}
+$("share").onclick=async()=>{
+  if(!isHost||!admitted)return;
+  if(busy||!connected)return;
+  busy=true;render();
+  try{
+    await ensureSession();
+    const d=(await get(accessRef)).val();
+    const newToken=token48(),until=Math.min(serverNow()+INVITE_MS,d.sessionUntil);
+    if(until<=serverNow())throw Error("expired");
+    await update(accessRef,{inviteToken:newToken,inviteUntil:until});
+    const url=new URL(location.href);url.hash=code+"."+newToken;
+    $("inviteUrl").value=url.href;inviteUntil=until;
+    $("invitePanel").hidden=false;inviteCountdown();
+    say("Einladung erstellt.");
+  }catch(e){say("Einladung konnte nicht erstellt werden. Prüfe Verbindung und Firebase-Regeln.")}
+  finally{busy=false;render()}
+};
+$("copyInvite").onclick=async()=>{if(inviteUntil<=serverNow())return;if(await copyText($("inviteUrl").value))say("Einladungslink kopiert.");else{$("inviteUrl").select();say("Bitte markierten Link kopieren.")}};
+$("nativeInvite").onclick=async()=>{if(inviteUntil<=serverNow())return;try{if(navigator.share){await navigator.share({title:"Agententisch",url:$("inviteUrl").value});return}}catch(e){return}if(await copyText($("inviteUrl").value))say("Einladungslink kopiert.")};
+$("closeInvite").onclick=()=>{$("invitePanel").hidden=true;clearTimeout(inviteTimer)};
+$("join").onclick=()=>{$("joinBox").hidden=!$("joinBox").hidden};
 $("joinCode").addEventListener("keydown",e=>{if(e.key==="Enter")$("joinGo").click()});
-$("joinGo").onclick=()=>{const c=clean($("joinCode").value);if(c.length<6){say("Der Code hat mindestens 6 Zeichen.");return}location.hash=c};
+$("joinGo").onclick=()=>{if(!isHost)return;const c=clean($("joinCode").value)||newCode();if(c.length<6){say("Der Code hat mindestens 6 Zeichen.");return}location.hash=c};
+$("joinCode").placeholder="Raumcode oder leer für neu";
+$("joinGo").textContent="Öffnen";
 window.addEventListener("hashchange",()=>location.reload());
-$("code").textContent=code;
+$("code").textContent=initialHash.code||"–";
 let armedDel=0;
 $("del").onclick=async()=>{
+  if(!isHost||!game)return;
   if(!armedDel){$("del").textContent="Wirklich löschen?";armedDel=setTimeout(()=>{armedDel=0;$("del").textContent="Raum löschen"},4000);return}
   clearTimeout(armedDel);armedDel=0;$("del").textContent="Raum löschen";
-  if(await write(()=>remove(room)))say("Raum gelöscht.")
+  if(await write(()=>update(ref(db),{["rooms/"+code]:null,["roomAccess/"+code]:null,["roomMembers/"+code]:null}))){location.hash=newCode()}
 };
-try{const r=localStorage.getItem("role");setRole(r==="chef"||r==="rate"?r:null)}catch(e){render()}
-onValue(room,snap=>{
-  const d=snap.val();
-  game=d&&Array.isArray(d.words)?{id:d.id,words:d.words.slice(0,25).map(String),key:/^[rbna]{25}$/.test(d.key)?d.key:""}:null;
-  covers={raw:d?.covers};
-  for(const [n,v] of Object.entries(d?.covers||{}))covers[n.slice(1)]={g:v.g,k:NAMES[v.k]?v.k:""};
-  if(typing&&game?.id!==draftGame){typing=false;draftKey="";draftGame=null;say("Die Runde wurde auf einem anderen Gerät geändert.")}
-  render();
-},()=>{connected=false;say("Kein Zugriff auf die Datenbank. Prüfe die Firebase-Regeln.");render()});
+let initial=true;
+onAuthStateChanged(auth,()=>{if(initial){initial=false;openAccess()}});
 // Keep the live listener while visible; suspend only after a long hidden period.
 function visibility(){
   clearTimeout(idleTimer);
+  if(!admitted)return;
+  if(!isHost&&!canUseRoom()){armExpiry();return}
   if(!document.hidden){if(paused){paused=false;goOnline(db);refreshConnection()}return}
   idleTimer=setTimeout(function pauseWhenIdle(){
     if(!document.hidden)return;
@@ -450,11 +612,6 @@ function visibility(){
   },15*60*1000);
 }
 document.addEventListener("visibilitychange",visibility);
-visibility();
-onValue(ref(db,".info/connected"),snap=>{
-  connected=snap.val()===true;
-  say(connected?"Live-Verbindung hergestellt.":paused?"Synchronisierung pausiert.":"Verbindung wird aufgebaut …");render();
-});
 
 </script>
 </body>
