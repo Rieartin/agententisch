@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agententisch</title>
+<meta name="claude:search" content="Ein gemeinsamer Spieltisch für Codenames. Eine Person gibt die 25 Wörter ein oder liest sie per Foto ein, alle sehen dasselbe große 5×5-Raster und können Karten abdecken. Mit Kurzregeln.">
+<style>
+:root{--bg:#dfe6e4;--fg:#10201e;--card:#fff;--line:#6d827e;--rot:#b3261e;--blau:#1552b8;--neutral:#d9c690;--tod:#000;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1b1a;--fg:#f2f7f6;--card:#213330;--line:#8aa39e;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1b1a;--fg:#f2f7f6;--card:#213330;--line:#8aa39e;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:1.1rem/1.5 "Atkinson Hyperlegible",Verdana,sans-serif}
+main{max-width:62rem;margin:auto;padding:.6rem}
+h1{font-size:1.5rem;margin:.2rem 0}
+button,.file{font:inherit;font-weight:700;padding:.55rem .9rem;border:2px solid var(--line);border-radius:.4rem;background:var(--card);color:var(--fg);cursor:pointer}
+:focus-visible{outline:4px solid #f0a000}
+nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.3rem}
+.grid button{container-type:inline-size;aspect-ratio:4/3;min-height:4rem;padding:2px;overflow:hidden}
+.grid span{display:block;overflow-wrap:anywhere;hyphens:auto;line-height:1.1;font-size:max(.7rem,min(19cqw,calc(145cqw/var(--n))))}
+.grid small{display:block;font-size:max(.65rem,13cqw)}
+.grid .r{background:var(--rot);color:#fff}.grid .b{background:var(--blau);color:#fff}
+.grid .n{background:var(--neutral);color:#111}.grid .a{background:var(--tod);color:#fff;border-color:#f0a000}
+.grid input{width:100%;min-width:0;font:inherit;font-size:clamp(.7rem,2.6vw,1.1rem);text-align:center;padding:.8rem 1px;background:var(--card);color:var(--fg);border:2px solid var(--line);border-radius:.3rem}
+dialog{background:var(--card);color:var(--fg);border:3px solid var(--line);border-radius:.6rem;width:min(92vw,24rem)}
+dialog button{display:block;width:100%;margin:.4rem 0;font-size:1.2rem}
+dialog::backdrop{background:#000a}
+[hidden]{display:none!important}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Special+Elite&display=swap">
+<style>
+body{background:radial-gradient(circle at 50% 0,#24466b,#0e1c2e 75%) fixed #0e1c2e;color:#f4efe2;min-height:100vh}
+h1{font-family:"Special Elite",Courier,monospace;font-weight:400}
+main>h1{font-size:2rem;text-align:center}
+#status{text-align:center;font-size:.9rem;opacity:.8}
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem;margin:1.5rem 0}
+.roles button{padding:1.6rem 1rem;font-size:1.5rem;background:#f4ecd8;color:#1b2430;border:0;border-bottom:8px solid #b09a68}
+.roles small{display:block;font-size:1rem;font-weight:400;margin-top:.4rem}
+nav{justify-content:center}
+.grid{gap:.45rem}
+.grid button{background:#f4ecd8;color:#1b2430;border:0;border-radius:.5rem;box-shadow:0 4px 0 #9c8658,inset 0 0 0 3px #f4ecd8,inset 0 0 0 4px #b9a476}
+.grid button.r{background:#b3261e;color:#fff;box-shadow:0 4px 0 #6c120d}
+.grid button.b{background:#1552b8;color:#fff;box-shadow:0 4px 0 #0a2e6b}
+.grid button.n{background:#c9ad6e;color:#111;box-shadow:0 4px 0 #84703f}
+.grid button.a{background:#000;color:#fff;box-shadow:0 0 0 3px #f0a000}
+.grid button.done{opacity:.45}
+#count{text-align:center;font-weight:700;font-size:1.25rem}
+details{margin-top:1.5rem}
+@media(max-width:30rem){main{padding:.3rem}.grid{gap:.2rem}.grid button{aspect-ratio:1}}
+</style>
+</head>
+<body>
+<main>
+<h1>Agententisch</h1>
+<nav><span>Raum <b id="code"></b></span><button id="share">Link teilen</button><button id="join">Raum wechseln</button></nav>
+<p id="joinBox" hidden><input id="joinCode" maxlength="12" placeholder="Raumcode" aria-label="Raumcode"><button id="joinGo">Beitreten</button></p>
+<p id="status" role="status">Verbinde mit dem Tisch …</p>
+<section id="pick" class="roles">
+<button data-role="rate">🔍 Ich rate mit<small>Du siehst die Wörter und deckst Karten ab.</small></button>
+<button data-role="chef">🕵️ Ich bin Geheimdienstchef<small>Du siehst die geheime Codekarte. Nicht den Ratenden zeigen!</small></button>
+</section>
+<section id="play" hidden>
+  <nav><button id="switch">Rolle wechseln</button></nav>
+  <div class="grid" id="board"></div>
+  <p id="count"></p>
+  <nav id="chefTools" hidden><button id="draw">Codekarte auslosen</button><button id="type">Codekarte abtippen</button></nav>
+  <nav><button id="edit">Neue Karten legen</button><button id="clear">Runde zurücksetzen</button><button id="del">Raum löschen</button></nav>
+</section>
+<section id="editor" hidden>
+  <p>Gib die Wörter so ein, wie sie auf dem Tisch liegen, Reihe für Reihe. Oder mach ein Foto von oben und prüfe das Ergebnis.</p>
+  <p><textarea id="list" rows="4" style="width:100%;font:inherit" placeholder="Wörterliste einfügen: Apfel;Brücke;Drache;…" aria-label="Wörterliste"></textarea></p>
+  <nav><button id="import">Importieren</button></nav>
+  <div class="grid" id="inputs"></div>
+  <nav><button id="save">Für alle speichern</button><button id="cancel">Abbrechen</button></nav>
+</section>
+<details><summary>Kurzregeln</summary>
+<p>Zwei Teams, je ein Geheimdienstchef. Nur die Chefs sehen die Codekarte, die zeigt, welches Wort zu wem gehört. Das Startteam hat 9 Agenten, das andere 8. Dazu kommen 7 Unbeteiligte und 1 Attentäter.</p>
+<p>Der Chef nennt genau ein Wort und eine Zahl. Das Wort darf keinem sichtbaren Begriff auf dem Tisch entsprechen. Sein Team tippt nacheinander Karten an, mindestens eine, höchstens Zahl plus eins.</p>
+<p>Eigener Agent: Weiterraten erlaubt. Unbeteiligter oder gegnerischer Agent: Der Zug endet. Attentäter: Das ratende Team verliert sofort. Wer zuerst alle eigenen Agenten abgedeckt hat, gewinnt.</p>
+</details>
+</main>
+<dialog id="dlg"><h1 id="dlgWord"></h1>
+<button data-k="go">Karte aufdecken</button><button data-k="r">▲ Rot</button><button data-k="b">● Blau</button><button data-k="n">■ Unbeteiligt</button><button data-k="a">✖ Attentäter</button><button data-k="">Wieder zudecken</button><button data-k="x">Schließen</button></dialog>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getDatabase,ref,set,update,remove,onValue} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+const app=initializeApp({
+  apiKey:"AIzaSyDAepVF41RrjdNL6nXZax8yQq5syTk2YmI",
+  authDomain:"agententisch.firebaseapp.com",
+  databaseURL:"https://agententisch-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId:"agententisch",
+  storageBucket:"agententisch.firebasestorage.app",
+  messagingSenderId:"178586768360",
+  appId:"1:178586768360:web:c85ee2efb85e5721f90a5d"
+});
+const db=getDatabase(app);
+const $=id=>document.getElementById(id);
+const NAMES={r:"▲ Rot",b:"● Blau",n:"■ Neutral",a:"✖ Attentäter"};
+let role=null,typing=false,game=null,covers={},sel=0;
+const inputs=[...Array(25)].map((_,i)=>{const e=document.createElement("input");e.setAttribute("aria-label",`Reihe ${(i/5|0)+1}, Karte ${i%5+1}`);e.maxLength=30;$("inputs").append(e);return e});
+const say=t=>$("status").textContent=t;
+const kind=i=>covers[i]&&game&&covers[i].g===game.id?covers[i].k:"";
+const key=()=>game&&game.key||"";
+function render(){
+  const b=$("board");b.textContent="";
+  const chef=role==="chef",done={r:0,b:0},all={r:0,b:0};
+  if(game)game.words.forEach((w,i)=>{
+    const cov=kind(i),secret=chef?key()[i]||"":"",k=secret||cov,c=document.createElement("button"),t=document.createElement("span");
+    t.textContent=w;t.style.setProperty("--n",Math.max(6,w.length));c.className=k+(chef&&cov?" done":"");c.append(t);
+    if(k){const m=document.createElement("small");m.textContent=(chef&&cov?"✔ ":"")+NAMES[k];c.append(m)}
+    if(cov in done)done[cov]++;
+    if(key()[i] in all)all[key()[i]]++;
+    c.onclick=()=>tap(i,w);
+    b.append(c);
+  });
+  $("count").textContent=!game?"Noch keine Karten auf dem Tisch."
+    :typing?`Codekarte: Rot ${all.r}, Blau ${all.b}`
+    :key()?`Noch offen: Rot ${Math.max(0,all.r-done.r)}, Blau ${Math.max(0,all.b-done.b)}`
+    :`Abgedeckt: Rot ${done.r}, Blau ${done.b}`;
+  $("clear").hidden=$("del").hidden=!game;
+  $("chefTools").hidden=!chef||!game;
+  $("type").textContent=typing?"Abtippen fertig":"Codekarte abtippen";
+}
+async function tap(i,w){
+  if(role==="chef"){
+    if(!typing)return;
+    const k=(key()||"n".repeat(25)).split("");
+    k[i]="nrba"["nrba".indexOf(k[i])+1]||"n";
+    return update(room,{key:k.join("")}).catch(fail);
+  }
+  sel=i;$("dlgWord").textContent=w;
+  const known=!!key();
+  $("dlg").querySelectorAll("button").forEach(x=>{const k=x.dataset.k;x.hidden=k==="go"?!known||!!kind(i):"rbna".includes(k)&&k!==""?known:k===""?!kind(i):false});
+  $("dlg").showModal();
+}
+function setRole(r){
+  role=r;typing=false;
+  try{localStorage.setItem("role",r||"")}catch(e){}
+  $("pick").hidden=!!r;$("play").hidden=!r;$("editor").hidden=true;render();
+}
+$("pick").onclick=e=>{const x=e.target.closest("button");if(x)setRole(x.dataset.role)};
+$("switch").onclick=()=>setRole(null);
+$("type").onclick=()=>{typing=!typing;render()};
+let armedDraw=0;
+$("draw").onclick=async()=>{
+  if(key()&&!armedDraw){$("draw").textContent="Wirklich neu auslosen?";armedDraw=setTimeout(()=>{armedDraw=0;$("draw").textContent="Codekarte auslosen"},4000);return}
+  clearTimeout(armedDraw);armedDraw=0;$("draw").textContent="Codekarte auslosen";
+  const first=Math.random()<.5?"r":"b",second=first==="r"?"b":"r";
+  const k=[...first.repeat(9)+second.repeat(8)+"n".repeat(7)+"a"];
+  for(let i=24;i>0;i--){const j=Math.random()*(i+1)|0;[k[i],k[j]]=[k[j],k[i]]}
+  typing=false;
+  if(await save({id:Date.now(),words:game.words,key:k.join("")}))say(`${NAMES[first]} beginnt.`);
+};
+const fail=()=>say("Speichern hat nicht geklappt. Prüfe die Internetverbindung und die Firebase-Regeln.");
+const newCode=()=>[...crypto.getRandomValues(new Uint8Array(6))].map(x=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x%32]).join("");
+const clean=c=>(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,12);
+let code=clean(location.hash);
+if(code.length<6)code=newCode();
+history.replaceState(null,"","#"+code);
+const room=ref(db,"rooms/"+code);
+async function setCover(i,k){try{await set(ref(db,`rooms/${code}/covers/c${i}`),{g:game.id,k})}catch(e){fail()}}
+$("dlg").onclick=e=>{const k=e.target.dataset.k;if(k===undefined)return;$("dlg").close();if(k!=="x")setCover(sel,k==="go"?key()[sel]:k)};
+function editing(on){$("editor").hidden=!on;$("play").hidden=on}
+
+$("edit").onclick=()=>{inputs.forEach(e=>e.value="");editing(true)};
+$("cancel").onclick=()=>editing(false);
+let armed=0;
+$("clear").onclick=async()=>{
+  if(!armed){$("clear").textContent="Wirklich zurücksetzen?";armed=setTimeout(()=>{armed=0;$("clear").textContent="Runde zurücksetzen"},4000);return}
+  clearTimeout(armed);armed=0;$("clear").textContent="Runde zurücksetzen";
+  await save({...game,id:Date.now()});
+};
+async function save(g){
+  try{await set(room,{id:g.id,words:g.words,key:g.key||"",covers:g.id===game?.id?covers.raw||null:null});return true}
+  catch(e){fail();return false}
+}
+$("save").onclick=async()=>{
+  const words=inputs.map(e=>e.value.trim());
+  const miss=words.findIndex(w=>!w);
+  if(miss>=0){say("Es fehlen noch Wörter.");inputs[miss].focus();return}
+  if(await save({id:Date.now(),words})){editing(false);if(db)say("Gespeichert. Alle sehen jetzt diese Karten.")}
+};
+$("import").onclick=()=>{
+  const w=$("list").value.replace(/```\w*/g,"").split(/[;\n]/).map(x=>x.trim()).filter(Boolean);
+  if(w.length!==25){say(`Es sind ${w.length} Wörter, es müssen 25 sein.`);return}
+  inputs.forEach((e,i)=>e.value=w[i]==="???"?"":w[i].slice(0,30));
+  say("Bitte prüfen und dann für alle speichern.");
+};
+$("share").onclick=async()=>{
+  try{if(navigator.share)await navigator.share({title:"Agententisch",url:location.href});else{await navigator.clipboard.writeText(location.href);say("Link kopiert.")}}
+  catch(e){say("Teile den Raumcode "+code+".")}
+};
+$("join").onclick=()=>$("joinBox").hidden=!$("joinBox").hidden;
+$("joinGo").onclick=()=>{const c=clean($("joinCode").value);if(c.length<6){say("Der Code hat mindestens 6 Zeichen.");return}location.hash=c};
+window.addEventListener("hashchange",()=>location.reload());
+$("code").textContent=code;
+let armedDel=0;
+$("del").onclick=async()=>{
+  if(!armedDel){$("del").textContent="Wirklich löschen?";armedDel=setTimeout(()=>{armedDel=0;$("del").textContent="Raum löschen"},4000);return}
+  clearTimeout(armedDel);armedDel=0;$("del").textContent="Raum löschen";
+  try{await remove(room);say("Raum gelöscht.")}catch(e){fail()}
+};
+try{const r=localStorage.getItem("role");setRole(r==="chef"||r==="rate"?r:null)}catch(e){render()}
+onValue(room,snap=>{
+  const d=snap.val();
+  game=d&&Array.isArray(d.words)?{id:d.id,words:d.words.slice(0,25).map(String),key:/^[rbna]{25}$/.test(d.key)?d.key:""}:null;
+  covers={raw:d?.covers};
+  for(const [n,v] of Object.entries(d?.covers||{}))covers[n.slice(1)]={g:v.g,k:NAMES[v.k]?v.k:""};
+  say("Verbunden.");render();
+},()=>say("Kein Zugriff auf die Datenbank. Prüfe die Firebase-Regeln."));
+</script>
+</body>
+</html>
