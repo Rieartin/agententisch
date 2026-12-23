@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Agententisch</title>
-<meta name="claude:search" content="Ein gemeinsamer Spieltisch für Codenames. Eine Person gibt die 25 Wörter ein oder liest sie per Foto ein, alle sehen dasselbe große 5×5-Raster und können Karten abdecken. Mit Kurzregeln.">
+<meta name="description" content="Gemeinsamer Agententisch mit live synchronisierten Wortkarten.">
 <style>
 :root{--bg:#dfe6e4;--fg:#10201e;--card:#fff;--line:#6d827e;--rot:#b3261e;--blau:#1552b8;--neutral:#d9c690;--tod:#000;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1b1a;--fg:#f2f7f6;--card:#213330;--line:#8aa39e;color-scheme:dark}}
@@ -28,7 +28,7 @@ dialog button{display:block;width:100%;margin:.4rem 0;font-size:1.2rem}
 dialog::backdrop{background:#000a}
 [hidden]{display:none!important}
 </style>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Special+Elite&display=swap">
+
 <style>
 body{background:radial-gradient(circle at 50% 0,#24466b,#0e1c2e 75%) fixed #0e1c2e;color:#f4efe2;min-height:100vh}
 h1{font-family:"Special Elite",Courier,monospace;font-weight:400}
@@ -48,12 +48,67 @@ nav{justify-content:center}
 #count{text-align:center;font-weight:700;font-size:1.25rem}
 details{margin-top:1.5rem}
 @media(max-width:30rem){main{padding:.3rem}.grid{gap:.2rem}.grid button{aspect-ratio:1}}
+/* Interface polish: preserve the existing palette and card layout. */
+:root{--surface:#172c42;--cream:#f4ecd8;--gold:#dcc38c}
+body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:70rem;padding:clamp(.65rem,2vw,1.5rem)}
+main>h1{font-size:clamp(1.7rem,4vw,2.4rem);letter-spacing:.04em;margin:.4rem 0 1rem}
+nav{align-items:center;gap:.55rem}
+nav button,.secondary{font-size:.9rem;min-height:44px;background:#233b54;color:#f4efe2;border:1px solid #536a80;border-radius:.65rem}
+nav button:hover,.secondary:hover{background:#34516b}
+button:disabled{opacity:.55;cursor:not-allowed}
+button.primary{color:#172334;background:var(--gold);border:1px solid var(--gold)}
+button.primary:hover{background:#ebd5a5}
+#roomBar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.65rem;padding:.7rem 1rem;background:#172b409c;border:1px solid #405b74;border-radius:1rem}
+#roomInfo{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+#code{font:700 1.15rem ui-monospace,monospace;letter-spacing:.15em}
+#status{margin:.65rem 0;font-size:.85rem;color:#c5d5e5;opacity:1}
+#connection{font-size:.78rem;color:#c5d5e5}
+#connection::before{content:"";display:inline-block;width:.55rem;height:.55rem;border-radius:50%;background:#dfad67;margin-right:.35rem}
+#connection.online::before{background:#83d9ae}
+#joinBox{display:flex;justify-content:center;gap:.45rem;flex-wrap:wrap}
+#joinCode,#list{font:inherit;border:1px solid #6c8499;border-radius:.55rem;padding:.6rem;background:#f4ecd8;color:#152438}
+.roles button{border-radius:1rem;transition:transform .15s,filter .15s;text-align:left;padding:1.5rem}
+.roles button:hover{transform:translateY(-2px);filter:brightness(1.04)}
+.roles small{line-height:1.45}
+#playHeader{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
+#roleLabel{font-size:.9rem;color:#e9dfc9}
+.grid{gap:clamp(.35rem,1vw,.8rem)}
+.grid button{transition:filter .12s,transform .12s;min-height:3.4rem;aspect-ratio:4/2.65}
+.grid button:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px)}
+.grid button:active:not(:disabled){transform:translateY(2px)}
+.grid span{font-weight:750}
+#count{background:#172b409c;border-radius:.75rem;padding:.65rem;font-size:1rem}
+#empty{text-align:center;border:1px dashed #6c8499;border-radius:1rem;padding:2rem;color:#e9dfc9}
+#editor{background:#172b40;border:1px solid #405b74;border-radius:1rem;padding:clamp(.7rem,2vw,1.25rem)}
+#editor h2{margin:.15rem 0 .4rem;font-size:1.3rem}
+#editor p{font-size:.9rem;color:#d4dfeb}
+#editor .grid input{background:#f4ecd8;color:#152438;border:1px solid #af9a6d;border-radius:.4rem}
+#editor .grid input:focus{outline:2px solid #edcd7c}
+#editor #customPool,#editor #list{width:100%;resize:vertical;font-size:.95rem}
+#wordSourceBar{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:.8rem 0}
+#poolCount{font-size:.9rem;color:#d4dfeb}
+#wordSourceBar button{font-size:.9rem;padding:.65rem;border-radius:.65rem}
+#poolSettings{margin:.65rem 0;padding:.65rem;border:1px solid #405b74;border-radius:.65rem}
+#customPool{width:100%;font:inherit;background:#f4ecd8;color:#152438;border:1px solid #af9a6d;border-radius:.55rem;padding:.65rem;resize:vertical}
+#poolFeedback{min-height:1em;margin:.4rem 0}
+#editorFeedback{min-height:1.4em;font-size:.9rem}
+details{border-top:1px solid #405b74;padding-top:.75rem;color:#c5d5e5;font-size:.9rem}
+details summary{cursor:pointer}
+dialog{background:#172b40;color:#f4efe2;border:1px solid #536a80;border-radius:1rem;padding:1.25rem;box-shadow:0 12px 50px #0008}
+dialog h1{font-family:inherit;text-align:center;overflow-wrap:anywhere}
+dialog button{font-size:1rem;background:#29445f;color:#f4efe2;border:1px solid #607c95;border-radius:.6rem}
+dialog button[data-k=r]{background:#9e2922}dialog button[data-k=b]{background:#1955a3}dialog button[data-k=n]{background:#c9ad6e;color:#172334}
+dialog button[data-k=a]{background:#151515}
+#del{color:#ffc1bc}
+@media(max-width:550px){#roomBar{padding:.65rem}#roomBar nav{margin:0}nav button{padding:.5rem .65rem}main{padding:.5rem}.grid{gap:.22rem}.grid button{aspect-ratio:1;min-height:3.1rem}.grid span{font-size:max(.58rem,min(19cqw,calc(145cqw/var(--n))))}.grid small{font-size:max(.48rem,10cqw)}#editor .grid input{padding:.8rem 1px}.roles{gap:.6rem;margin:1rem 0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <main>
 <h1>Agententisch</h1>
-<nav><span>Raum <b id="code"></b></span><button id="share">Link teilen</button><button id="join">Raum wechseln</button></nav>
+<header id="roomBar"><div id="roomInfo"><span>Raum <b id="code"></b></span><span id="connection">Verbinde …</span></div><nav><button id="share">Link teilen</button><button id="join">Raum wechseln</button></nav></header>
 <p id="joinBox" hidden><input id="joinCode" maxlength="12" placeholder="Raumcode" aria-label="Raumcode"><button id="joinGo">Beitreten</button></p>
 <p id="status" role="status">Verbinde mit dem Tisch …</p>
 <section id="pick" class="roles">
@@ -61,18 +116,32 @@ details{margin-top:1.5rem}
 <button data-role="chef">🕵️ Ich bin Geheimdienstchef<small>Du siehst die geheime Codekarte. Nicht den Ratenden zeigen!</small></button>
 </section>
 <section id="play" hidden>
-  <nav><button id="switch">Rolle wechseln</button></nav>
+  <div id="playHeader"><span id="roleLabel"></span><nav><button id="switch">Rolle wechseln</button></nav></div>
+  <div id="empty" hidden>Noch keine Karten. Lege neue Karten an, um loszulegen.</div>
   <div class="grid" id="board"></div>
   <p id="count"></p>
-  <nav id="chefTools" hidden><button id="draw">Codekarte auslosen</button><button id="type">Codekarte abtippen</button></nav>
-  <nav><button id="edit">Neue Karten legen</button><button id="clear">Runde zurücksetzen</button><button id="del">Raum löschen</button></nav>
+  <nav id="chefTools" hidden><button id="draw">Codekarte auslosen</button><button id="type">Codekarte abtippen</button><button id="cancelKey" hidden>Abbrechen</button></nav>
+  <nav><button id="edit" class="primary">Neue Karten legen</button><button id="clear">Runde zurücksetzen</button><button id="del">Raum löschen</button></nav>
 </section>
 <section id="editor" hidden>
-  <p>Gib die Wörter so ein, wie sie auf dem Tisch liegen, Reihe für Reihe. Oder mach ein Foto von oben und prüfe das Ergebnis.</p>
-  <p><textarea id="list" rows="4" style="width:100%;font:inherit" placeholder="Wörterliste einfügen: Apfel;Brücke;Drache;…" aria-label="Wörterliste"></textarea></p>
-  <nav><button id="import">Importieren</button></nav>
+  <h2>Karten vorbereiten</h2>
+  <p>Fotografiere die ausgelegten Wortkarten von oben. Kopiere den Prompt, lade das Foto in eine KI deiner Wahl und füge deren Antwort hier ein. Alternativ kannst du die Wörter direkt eintippen oder ein zufälliges Raster aus deiner eigenen Wortliste auswählen.</p>
+  <div id="wordSourceBar">
+    <span id="poolCount">Noch keine Wortliste gespeichert</span>
+    <button id="randomWords" class="primary" disabled>25 Wörter zufällig auswählen</button>
+  </div>
+  <details id="poolSettings">
+    <summary>Eigene Wortliste verwalten</summary>
+    <p>Füge mindestens 25 unterschiedliche Begriffe ein, getrennt durch Kommas, Semikolons oder Zeilenumbrüche. Die Liste wird nur auf diesem Gerät gespeichert.</p>
+    <textarea id="customPool" rows="5" aria-label="Eigene Wortliste" placeholder="Begriffe hier einfügen …" spellcheck="false"></textarea>
+    <nav><button id="savePool" class="primary">Wortliste speichern</button><button id="deletePool">Eigene Liste entfernen</button></nav>
+    <p id="poolFeedback" role="status"></p>
+  </details>
+  <nav><button id="copyPrompt">KI-Prompt kopieren</button></nav>
+  <p><textarea id="list" rows="4" style="width:100%;font:inherit" placeholder="25 Begriffe aus dem Fotoimport einfügen …" aria-label="Wörterliste"></textarea></p>
+  <nav><button id="import">Liste übernehmen</button></nav>
   <div class="grid" id="inputs"></div>
-  <nav><button id="save">Für alle speichern</button><button id="cancel">Abbrechen</button></nav>
+  <p id="editorFeedback" role="status"></p><nav><button id="save" class="primary">Für alle speichern</button><button id="cancel">Abbrechen</button></nav>
 </section>
 <details><summary>Kurzregeln</summary>
 <p>Zwei Teams, je ein Geheimdienstchef. Nur die Chefs sehen die Codekarte, die zeigt, welches Wort zu wem gehört. Das Startteam hat 9 Agenten, das andere 8. Dazu kommen 7 Unbeteiligte und 1 Attentäter.</p>
@@ -84,7 +153,7 @@ details{margin-top:1.5rem}
 <button data-k="go">Karte aufdecken</button><button data-k="r">▲ Rot</button><button data-k="b">● Blau</button><button data-k="n">■ Unbeteiligt</button><button data-k="a">✖ Attentäter</button><button data-k="">Wieder zudecken</button><button data-k="x">Schließen</button></dialog>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getDatabase,ref,set,update,remove,onValue} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {getDatabase,ref,set,update,remove,onValue,goOffline,goOnline} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 const app=initializeApp({
   apiKey:"AIzaSyDAepVF41RrjdNL6nXZax8yQq5syTk2YmI",
   authDomain:"agententisch.firebaseapp.com",
@@ -97,13 +166,88 @@ const app=initializeApp({
 const db=getDatabase(app);
 const $=id=>document.getElementById(id);
 const NAMES={r:"▲ Rot",b:"● Blau",n:"■ Neutral",a:"✖ Attentäter"};
-let role=null,typing=false,game=null,covers={},sel=0;
+let role=null,typing=false,game=null,covers={},sel=0,selectedGame=null,draftKey="",draftGame=null,connected=false,busy=false,idleTimer=null,paused=false;
 const inputs=[...Array(25)].map((_,i)=>{const e=document.createElement("input");e.setAttribute("aria-label",`Reihe ${(i/5|0)+1}, Karte ${i%5+1}`);e.maxLength=30;$("inputs").append(e);return e});
 const say=t=>$("status").textContent=t;
 const kind=i=>covers[i]&&game&&covers[i].g===game.id?covers[i].k:"";
-const key=()=>game&&game.key||"";
+const key=()=>typing?draftKey:game?.key||"";
+const editorSay=t=>{$("editorFeedback").textContent=t};
+const renderEditor=()=>{const n=inputs.filter(e=>e.value.trim()).length;editorSay(n+" von 25 Wörtern eingegeben");$("save").disabled=!connected||busy||n!==25};
+inputs.forEach(e=>e.addEventListener("input",renderEditor));
+function refreshConnection(){
+  $("connection").textContent=connected?"Live":paused?"Pausiert":"Keine Verbindung";
+  $("connection").classList.toggle("online",connected);
+  for(const id of ["clear","del","draw","type"])$(id).disabled=!connected||busy;
+  $("save").disabled=!connected||busy||inputs.some(e=>!e.value.trim());
+}
+// Ausschließlich die vom Nutzer bereitgestellte Wortliste verwenden.
+const POOL_KEY="agententisch.customWordPool.v1";
+function parsePool(text){
+  const words=[],seen=new Set(),invalid=[];
+  for(const raw of text.split(/[,;\n\r]+/u)){
+    const w=raw.trim().normalize("NFC");
+    if(!w)continue;
+    if(w.length>30 || /[<>\u0000-\u001f]/u.test(w)){invalid.push(w);continue}
+    const k=w.toLocaleLowerCase("de-DE");
+    if(!seen.has(k)){seen.add(k);words.push(w)}
+  }
+  return {words,invalid};
+}
+let customPool=[];
+try{
+  const saved=JSON.parse(localStorage.getItem(POOL_KEY)||"[]");
+  if(Array.isArray(saved)){const p=parsePool(saved.filter(w=>typeof w==="string").join("\n"));if(p.words.length>=25&&!p.invalid.length)customPool=p.words;}
+}catch(e){}
+function syncPoolUI(){
+  $("customPool").value=customPool.join("\n");
+  $("poolCount").textContent=customPool.length?customPool.length+" eigene Begriffe":"Noch keine Wortliste gespeichert";
+  $("randomWords").disabled=customPool.length<25;
+  $("poolSettings").open=customPool.length<25;
+  $("deletePool").disabled=!customPool.length;
+}
+function poolSay(t){$("poolFeedback").textContent=t;}
+$("savePool").onclick=()=>{
+  const parsed=parsePool($("customPool").value);
+  if(parsed.invalid.length){poolSay("Bitte prüfe "+parsed.invalid.length+" ungültige Einträge (maximal 30 Zeichen, keine Steuerzeichen oder < >).");return}
+  if(parsed.words.length<25){poolSay("Mindestens 25 unterschiedliche Begriffe nötig. Aktuell: "+parsed.words.length+".");return}
+  customPool=parsed.words;syncPoolUI();
+  try{localStorage.setItem(POOL_KEY,JSON.stringify(customPool));poolSay(customPool.length+" Begriffe lokal gespeichert und ausgewählt.")}
+  catch(e){poolSay(customPool.length+" Begriffe nur für diese Sitzung verfügbar; dauerhafte Speicherung ist nicht möglich.");}
+};
+$("deletePool").onclick=()=>{
+  if(!confirm("Eigene Wortliste von diesem Gerät entfernen?"))return;
+  try{localStorage.removeItem(POOL_KEY);}catch(e){poolSay("Dauerhafte Speicherung konnte nicht entfernt werden.");return}
+  customPool=[];syncPoolUI();poolSay("Eigene Wortliste entfernt.");
+};
+syncPoolUI();
+function generateWords(){
+  if(customPool.length<25)return [];
+  const pool=customPool.slice();
+  // Partial Fisher-Yates: the first 25 positions form a uniformly sampled set without duplicates.
+  for(let i=0;i<25;i++){
+    const j=i+Math.floor(Math.random()*(pool.length-i));
+    [pool[i],pool[j]]=[pool[j],pool[i]];
+  }
+  return pool.slice(0,25);
+}
+$("randomWords").onclick=()=>{
+  const generated=generateWords();
+  if(generated.length!==25){poolSay("Bitte zuerst mindestens 25 unterschiedliche Begriffe speichern.");return}
+  inputs.forEach((e,i)=>e.value=generated[i]);
+  $("list").value="";
+  renderEditor();
+  editorSay("25 Wörter aus deiner Wortliste ausgewählt. Du kannst neu auswählen, bearbeiten oder für alle speichern.");
+};
+
+const PROMPT="Lies aus dem angehängten Foto genau die 25 Wortkarten des 5×5-Rasters aus. Lies zeilenweise von links nach rechts und von oben nach unten. Gib exakt 25 Einträge in einer einzigen Zeile aus, getrennt durch Semikolons (;) – ohne Nummerierung, Markdown, Einleitung oder Erklärung. Übernimm die Originalschreibweise einschließlich Umlauten und Leerzeichen innerhalb eines Begriffs. Falls eine Karte fehlt oder nicht eindeutig lesbar ist, schreibe an exakt dieser Position ???. Rate keine Wörter und ändere niemals die Reihenfolge. Beispiel für das Ausgabeformat: Wort 1;Wort 2;Wort 3;…";
+async function copyText(t){
+  if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(t);return true}catch{}}
+  const prior=document.activeElement, el=document.createElement("textarea");el.value=t;el.style.position="fixed";el.style.opacity="0";document.body.append(el);el.select();let ok=false;try{ok=document.execCommand("copy")}catch{}el.remove();prior?.focus();return ok;
+}
+$("copyPrompt").onclick=async()=>{if(await copyText(PROMPT)){editorSay("Prompt kopiert – füge ihn zusammen mit dem Foto in deine KI ein.");$("copyPrompt").textContent="✓ Kopiert";setTimeout(()=>$("copyPrompt").textContent="KI-Prompt kopieren",2200)}else{editorSay("Automatisches Kopieren nicht möglich. Der Prompt wurde ins Eingabefeld eingefügt.");$("list").value=PROMPT;$("list").select()}};
+
 function render(){
-  const b=$("board");b.textContent="";
+  const b=$("board");b.textContent="";$("empty").hidden=!!game;$("count").hidden=!game;$("roleLabel").textContent=role==="chef"?"Geheimdienstchef":role==="rate"?"Ratender":"";
   const chef=role==="chef",done={r:0,b:0},all={r:0,b:0};
   if(game)game.words.forEach((w,i)=>{
     const cov=kind(i),secret=chef?key()[i]||"":"",k=secret||cov,c=document.createElement("button"),t=document.createElement("span");
@@ -111,7 +255,7 @@ function render(){
     if(k){const m=document.createElement("small");m.textContent=(chef&&cov?"✔ ":"")+NAMES[k];c.append(m)}
     if(cov in done)done[cov]++;
     if(key()[i] in all)all[key()[i]]++;
-    c.onclick=()=>tap(i,w);
+    c.disabled=busy||!connected;c.setAttribute("aria-label",w+(k?", "+NAMES[k]:""));c.onclick=()=>tap(i,w);
     b.append(c);
   });
   $("count").textContent=!game?"Noch keine Karten auf dem Tisch."
@@ -120,31 +264,45 @@ function render(){
     :`Abgedeckt: Rot ${done.r}, Blau ${done.b}`;
   $("clear").hidden=$("del").hidden=!game;
   $("chefTools").hidden=!chef||!game;
-  $("type").textContent=typing?"Abtippen fertig":"Codekarte abtippen";
+  $("type").textContent=typing?"Codekarte speichern":"Codekarte abtippen";$("cancelKey").hidden=!typing;refreshConnection();
 }
 async function tap(i,w){
   if(role==="chef"){
     if(!typing)return;
-    const k=(key()||"n".repeat(25)).split("");
-    k[i]="nrba"["nrba".indexOf(k[i])+1]||"n";
-    return update(room,{key:k.join("")}).catch(fail);
+    const k=draftKey.split("");
+    k[i]="nrba"[("nrba".indexOf(k[i])+1)%4];
+    draftKey=k.join("");render();return;
   }
-  sel=i;$("dlgWord").textContent=w;
+  sel=i;selectedGame=game?.id;$("dlgWord").textContent=w;
   const known=!!key();
   $("dlg").querySelectorAll("button").forEach(x=>{const k=x.dataset.k;x.hidden=k==="go"?!known||!!kind(i):"rbna".includes(k)&&k!==""?known:k===""?!kind(i):false});
   $("dlg").showModal();
 }
 function setRole(r){
-  role=r;typing=false;
+  role=r;typing=false;draftKey="";draftGame=null;
   try{localStorage.setItem("role",r||"")}catch(e){}
   $("pick").hidden=!!r;$("play").hidden=!r;$("editor").hidden=true;render();
 }
 $("pick").onclick=e=>{const x=e.target.closest("button");if(x)setRole(x.dataset.role)};
 $("switch").onclick=()=>setRole(null);
-$("type").onclick=()=>{typing=!typing;render()};
+$("type").onclick=async()=>{
+  if(!game||busy||!connected)return;
+  if(!typing){typing=true;draftGame=game.id;draftKey=game.key||"n".repeat(25);render();say("Farben lokal bearbeiten. Erst beim Speichern werden sie übertragen.");return}
+  if(game.id!==draftGame){typing=false;render();say("Die Runde wurde geändert. Bitte erneut beginnen.");return}
+  const counts={r:0,b:0,n:0,a:0};for(const k of draftKey)counts[k]++;
+  if(counts.a!==1||counts.n!==7||!((counts.r===9&&counts.b===8)||(counts.r===8&&counts.b===9))){
+    say("Bitte prüfe die Verteilung der Farben (9 / 8 / 7 / 1).");return;
+  }
+  const changed=game.key!==draftKey;
+  if(changed&&!await write(()=>update(room,{key:draftKey})))return;
+  typing=false;draftKey="";draftGame=null;render();say("Codekarte bereit.");
+};
+$("cancelKey").onclick=()=>{typing=false;draftKey="";draftGame=null;render()};
+
 let armedDraw=0;
 $("draw").onclick=async()=>{
-  if(key()&&!armedDraw){$("draw").textContent="Wirklich neu auslosen?";armedDraw=setTimeout(()=>{armedDraw=0;$("draw").textContent="Codekarte auslosen"},4000);return}
+  if(!game||busy||!connected)return;
+  if(game.key&&!armedDraw){$("draw").textContent="Wirklich neu auslosen?";armedDraw=setTimeout(()=>{armedDraw=0;$("draw").textContent="Codekarte auslosen"},4000);return}
   clearTimeout(armedDraw);armedDraw=0;$("draw").textContent="Codekarte auslosen";
   const first=Math.random()<.5?"r":"b",second=first==="r"?"b":"r";
   const k=[...first.repeat(9)+second.repeat(8)+"n".repeat(7)+"a"];
@@ -153,17 +311,27 @@ $("draw").onclick=async()=>{
   if(await save({id:Date.now(),words:game.words,key:k.join("")}))say(`${NAMES[first]} beginnt.`);
 };
 const fail=()=>say("Speichern hat nicht geklappt. Prüfe die Internetverbindung und die Firebase-Regeln.");
+async function write(fn){
+  if(busy||!connected){say("Momentan keine Verbindung oder ein Speichervorgang läuft.");return false}
+  busy=true;render();
+  try{await fn();return true}catch(e){fail();return false}finally{busy=false;render()}
+}
 const newCode=()=>[...crypto.getRandomValues(new Uint8Array(6))].map(x=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x%32]).join("");
 const clean=c=>(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,12);
 let code=clean(location.hash);
 if(code.length<6)code=newCode();
 history.replaceState(null,"","#"+code);
 const room=ref(db,"rooms/"+code);
-async function setCover(i,k){try{await set(ref(db,`rooms/${code}/covers/c${i}`),{g:game.id,k})}catch(e){fail()}}
+async function setCover(i,k){
+  if(!game||selectedGame!==game.id){say("Die Runde wurde geändert. Bitte Karte erneut wählen.");return}
+  if(kind(i)===k)return;
+  const target=ref(db,`rooms/${code}/covers/c${i}`);
+  await write(()=>k?set(target,{g:game.id,k}):remove(target));
+}
 $("dlg").onclick=e=>{const k=e.target.dataset.k;if(k===undefined)return;$("dlg").close();if(k!=="x")setCover(sel,k==="go"?key()[sel]:k)};
-function editing(on){$("editor").hidden=!on;$("play").hidden=on}
+function editing(on){$("editor").hidden=!on;$("play").hidden=on;if(on)renderEditor()}
 
-$("edit").onclick=()=>{inputs.forEach(e=>e.value="");editing(true)};
+$("edit").onclick=()=>{if(game&&!confirm("Neue Karten vorbereiten? Die aktuelle Runde bleibt bis zum Speichern erhalten."))return;inputs.forEach(e=>e.value="");$("list").value="";editing(true)};
 $("cancel").onclick=()=>editing(false);
 let armed=0;
 $("clear").onclick=async()=>{
@@ -172,26 +340,26 @@ $("clear").onclick=async()=>{
   await save({...game,id:Date.now()});
 };
 async function save(g){
-  try{await set(room,{id:g.id,words:g.words,key:g.key||"",covers:g.id===game?.id?covers.raw||null:null});return true}
-  catch(e){fail();return false}
+  return write(()=>set(room,{id:g.id,words:g.words,key:g.key||""}));
 }
 $("save").onclick=async()=>{
   const words=inputs.map(e=>e.value.trim());
   const miss=words.findIndex(w=>!w);
-  if(miss>=0){say("Es fehlen noch Wörter.");inputs[miss].focus();return}
-  if(await save({id:Date.now(),words})){editing(false);if(db)say("Gespeichert. Alle sehen jetzt diese Karten.")}
+  if(miss>=0){editorSay("Es fehlen noch Wörter.");inputs[miss].focus();return}
+  if(await save({id:Date.now(),words})){editing(false);say("Gespeichert. Alle sehen jetzt diese Karten.")}else{editorSay("Speichern fehlgeschlagen. Deine Eingaben bleiben erhalten.")}
 };
 $("import").onclick=()=>{
   const w=$("list").value.replace(/```\w*/g,"").split(/[;\n]/).map(x=>x.trim()).filter(Boolean);
-  if(w.length!==25){say(`Es sind ${w.length} Wörter, es müssen 25 sein.`);return}
+  if(w.length!==25){editorSay(`Es sind ${w.length} Wörter, es müssen 25 sein.`);return}
   inputs.forEach((e,i)=>e.value=w[i]==="???"?"":w[i].slice(0,30));
-  say("Bitte prüfen und dann für alle speichern.");
+  renderEditor();editorSay("Bitte prüfe alle 25 Felder. Unleserliche Karten müssen ergänzt werden.");
 };
 $("share").onclick=async()=>{
-  try{if(navigator.share)await navigator.share({title:"Agententisch",url:location.href});else{await navigator.clipboard.writeText(location.href);say("Link kopiert.")}}
+  try{if(navigator.share)await navigator.share({title:"Agententisch",url:location.href});else{if(await copyText(location.href))say("Link kopiert.");else say("Teile den Raumcode "+code+".")}}
   catch(e){say("Teile den Raumcode "+code+".")}
 };
 $("join").onclick=()=>$("joinBox").hidden=!$("joinBox").hidden;
+$("joinCode").addEventListener("keydown",e=>{if(e.key==="Enter")$("joinGo").click()});
 $("joinGo").onclick=()=>{const c=clean($("joinCode").value);if(c.length<6){say("Der Code hat mindestens 6 Zeichen.");return}location.hash=c};
 window.addEventListener("hashchange",()=>location.reload());
 $("code").textContent=code;
@@ -199,7 +367,7 @@ let armedDel=0;
 $("del").onclick=async()=>{
   if(!armedDel){$("del").textContent="Wirklich löschen?";armedDel=setTimeout(()=>{armedDel=0;$("del").textContent="Raum löschen"},4000);return}
   clearTimeout(armedDel);armedDel=0;$("del").textContent="Raum löschen";
-  try{await remove(room);say("Raum gelöscht.")}catch(e){fail()}
+  if(await write(()=>remove(room)))say("Raum gelöscht.")
 };
 try{const r=localStorage.getItem("role");setRole(r==="chef"||r==="rate"?r:null)}catch(e){render()}
 onValue(room,snap=>{
@@ -207,8 +375,26 @@ onValue(room,snap=>{
   game=d&&Array.isArray(d.words)?{id:d.id,words:d.words.slice(0,25).map(String),key:/^[rbna]{25}$/.test(d.key)?d.key:""}:null;
   covers={raw:d?.covers};
   for(const [n,v] of Object.entries(d?.covers||{}))covers[n.slice(1)]={g:v.g,k:NAMES[v.k]?v.k:""};
-  say("Verbunden.");render();
-},()=>say("Kein Zugriff auf die Datenbank. Prüfe die Firebase-Regeln."));
+  if(typing&&game?.id!==draftGame){typing=false;draftKey="";draftGame=null;say("Die Runde wurde auf einem anderen Gerät geändert.")}
+  render();
+},()=>{connected=false;say("Kein Zugriff auf die Datenbank. Prüfe die Firebase-Regeln.");render()});
+// Keep the live listener while visible; suspend only after a long hidden period.
+function visibility(){
+  clearTimeout(idleTimer);
+  if(!document.hidden){if(paused){paused=false;goOnline(db);refreshConnection()}return}
+  idleTimer=setTimeout(function pauseWhenIdle(){
+    if(!document.hidden)return;
+    if(busy){idleTimer=setTimeout(pauseWhenIdle,60000);return}
+    paused=true;connected=false;goOffline(db);render();
+  },15*60*1000);
+}
+document.addEventListener("visibilitychange",visibility);
+visibility();
+onValue(ref(db,".info/connected"),snap=>{
+  connected=snap.val()===true;
+  say(connected?"Live-Verbindung hergestellt.":paused?"Synchronisierung pausiert.":"Verbindung wird aufgebaut …");render();
+});
+
 </script>
 </body>
 </html>
