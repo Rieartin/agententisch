@@ -477,9 +477,21 @@ function armExpiry(){
   if(left<=0){gate("Die Spielberechtigung ist abgelaufen. Bitte fordere eine neue Einladung an.");return}
   sessionTimer=setTimeout(armExpiry,Math.min(left+50,2147483647));
 }
-async function hostCheck(user){
-  if(!user||user.isAnonymous)return false;
-  try{await get(ref(db,"hostCheck"));return true}catch(e){return false}
+// The UID is public, not a credential. The server rules remain the actual access control.
+const HOST_UID="ygj84OhWirXJwWVZ0YZtF1xUx5n1";
+function hostCheck(user){return !!user&&!user.isAnonymous&&user.uid===HOST_UID}
+function errorCode(e){
+  const value=String(e?.code||e?.message||"unbekannt");
+  return /^[a-zA-Z0-9_/. -]{1,120}$/.test(value)?value:"unbekannter Fehler";
+}
+function readClockOffset(){
+  return new Promise(resolve=>{
+    let finished=false,sub=null;
+    const finish=value=>{if(finished)return;finished=true;resolve(Number(value)||0);if(sub)sub()};
+    const timeout=setTimeout(()=>finish(0),2000);
+    sub=onValue(ref(db,".info/serverTimeOffset"),snap=>{clearTimeout(timeout);finish(snap.val())},()=>{clearTimeout(timeout);finish(0)},{onlyOnce:true});
+    if(finished&&sub)sub();
+  });
 }
 async function newSession(){
   const now=serverNow();
@@ -532,16 +544,19 @@ async function openAccess(){
     let user=auth.currentUser;
     isHost=await hostCheck(user);
     if(isHost){
-      serverOffset=Number((await get(ref(db,".info/serverTimeOffset"))).val())||0;
+      serverOffset=await readClockOffset();
       await ensureSession();enter();return;
     }
     if(!initialHash.code){gate("Öffne eine Einladung, um mitzuspielen, oder melde dich als Gastgeber an.");return}
     if(!user&&!inviteToken){gate("Für diesen Raum brauchst du eine gültige Einladung.");return}
     if(!user){user=(await signInAnonymously(auth)).user}
     if(!user.isAnonymous&&!isHost){gate("Dieses Konto ist nicht als Gastgeber freigeschaltet. Melde dich mit dem richtigen Gastgeberkonto an.");return}
-    serverOffset=Number((await get(ref(db,".info/serverTimeOffset"))).val())||0;
+    serverOffset=await readClockOffset();
     await guestJoin(user);enter();
-  }catch(e){gate("Einladung ungültig, abgelaufen oder Verbindung fehlgeschlagen. Bitte lass dir eine neue Einladung schicken.",true,true)}
+  }catch(e){
+    if(isHost){gate("Gastgeberkonto erkannt. Firebase-Spielraum konnte nicht geöffnet werden ("+errorCode(e)+"). Prüfe, ob die neuen Regeln veröffentlicht wurden und der Spark-Tarif verfügbar ist. Du kannst erneut versuchen.",true,true)}
+    else{gate("Einladung ungültig, abgelaufen oder Verbindung fehlgeschlagen ("+errorCode(e)+"). Bitte lass dir bei Bedarf eine neue Einladung schicken.",true,true)}
+  }
   finally{accessBusy=false}
 }
 $("hostForm").onsubmit=async e=>{
@@ -549,8 +564,12 @@ $("hostForm").onsubmit=async e=>{
   try{
     const c=await signInWithEmailAndPassword(auth,$("hostEmail").value.trim(),$("hostPassword").value);
     $("hostPassword").value="";
-    if(!await hostCheck(c.user)){await signOut(auth);throw Error("not-host")}
-  }catch(e){$("accessStatus").textContent="Anmeldung fehlgeschlagen. E-Mail, Passwort und Gastgeber-UID in den Firebase-Regeln prüfen.";return}
+    if(!hostCheck(c.user)){
+      await signOut(auth);
+      $("accessStatus").textContent="E-Mail/Passwort-Anmeldung war erfolgreich, aber das Konto hat nicht die hinterlegte Gastgeber-UID. Bitte prüfe die UID in der Firebase-Nutzerliste.";
+      return;
+    }
+  }catch(e){$("accessStatus").textContent="Firebase-Anmeldung fehlgeschlagen ("+errorCode(e)+"). Das ist ein Authentifizierungsfehler, noch kein Datenbank-Regelfehler.";return}
   finally{accessBusy=false;$("hostSubmit").disabled=false}
   await openAccess();
 };
