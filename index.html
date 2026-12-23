@@ -3,6 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<script>
+/* Home-screen mode only: ordinary Safari retains its normal zoom and scrollbar behavior. */
+(()=>{
+  const root=document.documentElement;
+  const standalone=navigator.standalone===true || (typeof matchMedia==="function" && matchMedia("(display-mode: standalone)").matches);
+  root.classList.toggle("app-standalone",standalone);
+  const viewport=document.querySelector('meta[name="viewport"]');
+  const normal="width=device-width, initial-scale=1, viewport-fit=cover";
+  if(viewport)viewport.setAttribute("content",standalone?normal+", maximum-scale=1, user-scalable=no":normal);
+  if(!standalone)return;
+  // WebKit gesture fallback: prevents pinch scaling without blocking single-finger scrolling.
+  const preventZoom=e=>{if(e.cancelable)e.preventDefault()};
+  document.addEventListener("gesturestart",preventZoom,{passive:false});
+  document.addEventListener("gesturechange",preventZoom,{passive:false});
+})();
+</script>
 <title>Agententisch</title>
 <meta name="description" content="Gemeinsamer Agententisch mit live synchronisierten Wortkarten.">
 <style>
@@ -104,6 +122,23 @@ dialog button[data-k=a]{background:#151515}
 @media(max-width:550px){#roomBar{padding:.65rem}#roomBar nav{margin:0}nav button{padding:.5rem .65rem}main{padding:.5rem}.grid{gap:.22rem}.grid button{aspect-ratio:1;min-height:3.1rem}.grid span{font-size:max(.58rem,min(19cqw,calc(145cqw/var(--n))))}.grid small{font-size:max(.48rem,10cqw)}#editor .grid input{padding:.8rem 1px}.roles{gap:.6rem;margin:1rem 0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
+<style>
+/* Hide visual scroll indicators while keeping editors and short screens scrollable. */
+html.app-standalone{overflow-x:clip;overscroll-behavior-y:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html.app-standalone body{
+  min-height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  min-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+}
+html.app-standalone,html.app-standalone body{scrollbar-width:none;touch-action:manipulation;touch-action:pan-y}
+html.app-standalone *{scrollbar-width:none}
+html.app-standalone::-webkit-scrollbar,
+html.app-standalone *::-webkit-scrollbar{display:none;width:0;height:0}
+html.app-standalone button,html.app-standalone summary{touch-action:manipulation;touch-action:pan-y}
+html.app-standalone #editor input,
+html.app-standalone #editor textarea,
+html.app-standalone #joinCode{font-size:max(16px,1rem)}
+</style>
+<script id="embeddedWordPool" type="application/json">[]</script>
 </head>
 <body>
 <main>
@@ -132,9 +167,9 @@ dialog button[data-k=a]{background:#151515}
   </div>
   <details id="poolSettings">
     <summary>Eigene Wortliste verwalten</summary>
-    <p>Füge mindestens 25 unterschiedliche Begriffe ein, getrennt durch Kommas, Semikolons oder Zeilenumbrüche. Die Liste wird nur auf diesem Gerät gespeichert.</p>
+    <p>Füge mindestens 25 unterschiedliche Begriffe ein, getrennt durch Kommas, Semikolons oder Zeilenumbrüche. Die Liste wird zunächst auf diesem Gerät gespeichert. Mit dem HTML-Export lässt sich eine eigene oder zur Nutzung freigegebene Liste fest in die Datei übernehmen. Stelle anschließend die exportierte Datei auf deinem Webserver bereit.</p>
     <textarea id="customPool" rows="5" aria-label="Eigene Wortliste" placeholder="Begriffe hier einfügen …" spellcheck="false"></textarea>
-    <nav><button id="savePool" class="primary">Wortliste speichern</button><button id="deletePool">Eigene Liste entfernen</button></nav>
+    <nav><button id="savePool" class="primary">Wortliste speichern</button><button id="deletePool">Lokale Liste entfernen</button><button id="exportPool" class="primary" disabled>HTML mit Wortliste exportieren</button></nav>
     <p id="poolFeedback" role="status"></p>
   </details>
   <nav><button id="copyPrompt">KI-Prompt kopieren</button></nav>
@@ -154,6 +189,8 @@ dialog button[data-k=a]{background:#151515}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getDatabase,ref,set,update,remove,onValue,goOffline,goOnline} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+// Save the static document before any game state or generated inputs are inserted.
+const EXPORT_TEMPLATE="<!doctype html>\n"+document.documentElement.outerHTML;
 const app=initializeApp({
   apiKey:"AIzaSyDAepVF41RrjdNL6nXZax8yQq5syTk2YmI",
   authDomain:"agententisch.firebaseapp.com",
@@ -193,33 +230,57 @@ function parsePool(text){
   }
   return {words,invalid};
 }
-let customPool=[];
-try{
-  const saved=JSON.parse(localStorage.getItem(POOL_KEY)||"[]");
-  if(Array.isArray(saved)){const p=parsePool(saved.filter(w=>typeof w==="string").join("\n"));if(p.words.length>=25&&!p.invalid.length)customPool=p.words;}
-}catch(e){}
-function syncPoolUI(){
+function validPool(value){
+  if(!Array.isArray(value)||!value.every(w=>typeof w==="string"))return [];
+  const p=parsePool(value.join("\n"));
+  return p.words.length>=25&&!p.invalid.length?p.words:[];
+}
+let embeddedPool=[],customPool=[];
+try{embeddedPool=validPool(JSON.parse($("embeddedWordPool").textContent))}catch(e){}
+try{customPool=validPool(JSON.parse(localStorage.getItem(POOL_KEY)||"[]"))}catch(e){}
+// A published list takes precedence over an older device-local list.
+if(embeddedPool.length)customPool=embeddedPool.slice();
+function syncPoolUI({keepOpen=false}={}){
   $("customPool").value=customPool.join("\n");
   $("poolCount").textContent=customPool.length?customPool.length+" eigene Begriffe":"Noch keine Wortliste gespeichert";
   $("randomWords").disabled=customPool.length<25;
-  $("poolSettings").open=customPool.length<25;
+  $("poolSettings").open=keepOpen||customPool.length<25;
   $("deletePool").disabled=!customPool.length;
+  $("exportPool").disabled=customPool.length<25;
 }
 function poolSay(t){$("poolFeedback").textContent=t;}
 $("savePool").onclick=()=>{
   const parsed=parsePool($("customPool").value);
   if(parsed.invalid.length){poolSay("Bitte prüfe "+parsed.invalid.length+" ungültige Einträge (maximal 30 Zeichen, keine Steuerzeichen oder < >).");return}
   if(parsed.words.length<25){poolSay("Mindestens 25 unterschiedliche Begriffe nötig. Aktuell: "+parsed.words.length+".");return}
-  customPool=parsed.words;syncPoolUI();
-  try{localStorage.setItem(POOL_KEY,JSON.stringify(customPool));poolSay(customPool.length+" Begriffe lokal gespeichert und ausgewählt.")}
+  customPool=parsed.words;syncPoolUI({keepOpen:true});
+  try{localStorage.setItem(POOL_KEY,JSON.stringify(customPool));poolSay(customPool.length+" Begriffe lokal gespeichert. Exportiere die HTML-Datei, damit die Liste auch auf anderen Geräten verfügbar ist.")}
   catch(e){poolSay(customPool.length+" Begriffe nur für diese Sitzung verfügbar; dauerhafte Speicherung ist nicht möglich.");}
 };
 $("deletePool").onclick=()=>{
   if(!confirm("Eigene Wortliste von diesem Gerät entfernen?"))return;
   try{localStorage.removeItem(POOL_KEY);}catch(e){poolSay("Dauerhafte Speicherung konnte nicht entfernt werden.");return}
-  customPool=[];syncPoolUI();poolSay("Eigene Wortliste entfernt.");
+  customPool=embeddedPool.slice();syncPoolUI({keepOpen:true});poolSay(embeddedPool.length?"Lokale Liste entfernt. Die in der Website veröffentlichte Liste ist wieder aktiv.":"Eigene Wortliste entfernt.");
 };
 syncPoolUI();
+// Export only the validated word pool and the original template; no live room data.
+function serializePool(words){
+  return JSON.stringify(words).replace(/</g,"\\u003c");
+}
+$("exportPool").onclick=()=>{
+  const parsed=parsePool($("customPool").value);
+  if(parsed.invalid.length||parsed.words.length<25){poolSay("Bitte zuerst eine gültige Liste mit mindestens 25 Begriffen eingeben.");return}
+  try{
+    const doc=new DOMParser().parseFromString(EXPORT_TEMPLATE,"text/html");
+    doc.getElementById("embeddedWordPool").textContent=serializePool(parsed.words);
+    const blob=new Blob(["<!doctype html>\n"+doc.documentElement.outerHTML],{type:"text/html;charset=utf-8"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;a.download="index.html";
+    document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),15000);
+    poolSay("HTML-Datei mit "+parsed.words.length+" Begriffen erstellt. Lade diese Datei auf deine Website hoch.");
+  }catch(e){poolSay("Der HTML-Export konnte nicht erstellt werden.");}
+};
 function generateWords(){
   if(customPool.length<25)return [];
   const pool=customPool.slice();
