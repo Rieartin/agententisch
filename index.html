@@ -146,6 +146,12 @@ html.app-standalone #joinCode{font-size:max(16px,1rem)}
 #hostForm input,#inviteUrl{min-width:0;width:100%;font:inherit;font-size:1rem;padding:.65rem;border:1px solid #af9a6d;border-radius:.55rem;background:#f4ecd8;color:#152438}
 #invitePanel h2{font-size:1.1rem;margin:.2rem 0}
 #hostForm button{background:#dcc38c;color:#172334}
+#turnBar{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 .75rem;padding:.65rem .8rem;border:1px solid #536a80;border-radius:.75rem;background:#172b409c}
+#turnBar[data-team="r"]{border-color:#e05c55}#turnBar[data-team="b"]{border-color:#69a2f5}
+#turnLabel{font-weight:750;font-size:.95rem;flex:1;min-width:9rem}#turnBar[data-team="r"] #turnLabel{color:#ffb6b1}#turnBar[data-team="b"] #turnLabel{color:#a5caff}
+#turnBar button,#deviceTeam{font:inherit;font-size:.83rem;background:#233b54;color:#f4efe2;border:1px solid #536a80;border-radius:.55rem;padding:.45rem;min-height:40px}
+.grid button.revealed:disabled:not(.done){opacity:1}
+#teamControls{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}#teamControls label{font-size:.77rem;color:#c5d5e5}
 </style>
 <script id="embeddedWordPool" type="application/json">[]</script>
 </head>
@@ -177,6 +183,7 @@ html.app-standalone #joinCode{font-size:max(16px,1rem)}
 </section>
 <section id="play" hidden>
   <div id="playHeader"><span id="roleLabel"></span><nav><button id="switch">Rolle wechseln</button></nav></div>
+  <div id="turnBar" hidden><span id="turnLabel" role="status" aria-live="polite"></span><div id="teamControls" hidden><label for="deviceTeam">Dieses Gerät</label><select id="deviceTeam"><option value="both">Gemeinsamer Tisch</option><option value="r">Team Rot</option><option value="b">Team Blau</option></select><button id="endTurn" type="button">Zug beenden</button></div></div>
   <div id="empty" hidden>Noch keine Karten. Lege neue Karten an, um loszulegen.</div>
   <div class="grid" id="board"></div>
   <p id="count"></p>
@@ -190,7 +197,7 @@ html.app-standalone #joinCode{font-size:max(16px,1rem)}
     <span id="poolCount">Noch keine Wortliste gespeichert</span>
     <button id="randomWords" class="primary" disabled>25 Wörter zufällig auswählen</button>
   </div>
-  <details id="poolSettings">
+  <details id="poolSettings" hidden>
     <summary>Eigene Wortliste verwalten</summary>
     <p>Füge mindestens 25 unterschiedliche Begriffe ein, getrennt durch Kommas, Semikolons oder Zeilenumbrüche. Die Liste wird zunächst auf diesem Gerät gespeichert. Mit dem HTML-Export lässt sich eine eigene oder zur Nutzung freigegebene Liste fest in die Datei übernehmen. Stelle anschließend die exportierte Datei auf deinem Webserver bereit.</p>
     <textarea id="customPool" rows="5" aria-label="Eigene Wortliste" placeholder="Begriffe hier einfügen …" spellcheck="false"></textarea>
@@ -205,15 +212,15 @@ html.app-standalone #joinCode{font-size:max(16px,1rem)}
 </section>
 <details><summary>Kurzregeln</summary>
 <p>Zwei Teams, je ein Geheimdienstchef. Nur die Chefs sehen die Codekarte, die zeigt, welches Wort zu wem gehört. Das Startteam hat 9 Agenten, das andere 8. Dazu kommen 7 Unbeteiligte und 1 Attentäter.</p>
-<p>Der Chef nennt genau ein Wort und eine Zahl. Das Wort darf keinem sichtbaren Begriff auf dem Tisch entsprechen. Sein Team tippt nacheinander Karten an, mindestens eine, höchstens Zahl plus eins.</p>
+<p>Die Teams vereinbaren ihre Hinweise und die erlaubte Anzahl Rateversuche selbst. Das aktive Team kann weitere Karten wählen oder seinen Zug freiwillig beenden.</p>
 <p>Eigener Agent: Weiterraten erlaubt. Unbeteiligter oder gegnerischer Agent: Der Zug endet. Attentäter: Das ratende Team verliert sofort. Wer zuerst alle eigenen Agenten abgedeckt hat, gewinnt.</p>
 </details>
 </main>
 <dialog id="dlg"><h1 id="dlgWord"></h1>
-<button data-k="go">Karte aufdecken</button><button data-k="r">▲ Rot</button><button data-k="b">● Blau</button><button data-k="n">■ Unbeteiligt</button><button data-k="a">✖ Attentäter</button><button data-k="">Wieder zudecken</button><button data-k="x">Schließen</button></dialog>
+<button data-k="go">Karte aufdecken</button><button data-k="x">Schließen</button></dialog>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getDatabase,ref,set,update,remove,onValue,get,serverTimestamp,goOffline,goOnline} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {getDatabase,ref,set,update,remove,onValue,get,serverTimestamp,goOffline,goOnline,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signInAnonymously,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 // Save the static document before any game state or generated inputs are inserted.
 const EXPORT_TEMPLATE="<!doctype html>\n"+document.documentElement.outerHTML;
@@ -229,7 +236,7 @@ const app=initializeApp({
 const db=getDatabase(app),auth=getAuth(app);
 const $=id=>document.getElementById(id);
 const NAMES={r:"▲ Rot",b:"● Blau",n:"■ Neutral",a:"✖ Attentäter"};
-let role=null,typing=false,game=null,covers={},sel=0,selectedGame=null,draftKey="",draftGame=null,connected=false,busy=false,idleTimer=null,paused=false;
+let role=null,typing=false,game=null,covers={},sel=0,selectedGame=null,selectedTurn=null,draftKey="",draftGame=null,connected=false,busy=false,idleTimer=null,paused=false;
 let admitted=false,isHost=false,accessBusy=false,roomUnsub=null,connUnsub=null,offsetUnsub=null,sessionTimer=null,inviteTimer=null,serverOffset=0,sessionUntil=0,inviteUntil=0;
 const SESSION_MS=6*60*60*1000, INVITE_MS=10*60*1000;
 const serverNow=()=>Date.now()+serverOffset;
@@ -238,6 +245,56 @@ const inputs=[...Array(25)].map((_,i)=>{const e=document.createElement("input");
 const say=t=>$("status").textContent=t;
 const kind=i=>covers[i]&&game&&covers[i].g===game.id?covers[i].k:"";
 const key=()=>typing?draftKey:game?.key||"";
+const TEAM={r:"Team Rot",b:"Team Blau"};
+const otherTeam=t=>t==="r"?"b":"r";
+let deviceTeam="both";
+try{const t=localStorage.getItem("agententisch.deviceTeam");if(t==="r"||t==="b")deviceTeam=t}catch(e){}
+$("deviceTeam").value=deviceTeam;
+$("deviceTeam").onchange=()=>{deviceTeam=$("deviceTeam").value;try{localStorage.setItem("agententisch.deviceTeam",deviceTeam)}catch(e){}render()};
+function startTurn(k){
+  if(typeof k!=="string"||!/^[rbna]{25}$/.test(k))return null;
+  const n={r:0,b:0,n:0,a:0};for(const c of k)n[c]++;
+  if(n.n!==7||n.a!==1||!((n.r===9&&n.b===8)||(n.r===8&&n.b===9)))return null;
+  return (n.r===9?"r":"b")+"0";
+}
+function roomTurn(d){
+  if(!d||!startTurn(d.key))return null;
+  if(typeof d.turn==="string"&&/^[rbRB][0-9]{1,9}$/.test(d.turn))return d.turn;
+  // Old rooms without moves can start implicitly; an old in-progress game needs a reset.
+  if(Object.values(d.covers||{}).some(v=>v&&v.g===d.id))return null;
+  return startTurn(d.key);
+}
+function currentTurn(){return game?roomTurn({...game,covers:covers.raw}):null}
+function canGuess(t=currentTurn()){
+  return canUseRoom()&&role==="rate"&&!!t&&/^[rb]/.test(t)&&(deviceTeam==="both"||deviceTeam===t[0]);
+}
+// Pure transition: the revealed card and new turn are committed together.
+function nextRoom(d,expected,action,i){
+  if(!d||d.id!==expected.id||d.key!==expected.key||roomTurn(d)!==expected.turn||!expected.turn||!/^[rb]/.test(expected.turn))return;
+  const team=expected.turn[0],rev=Number(expected.turn.slice(1))+1;
+  if(rev>999999999)return;
+  let next=otherTeam(team),out={...d};
+  if(action==="reveal"){
+    if(!Number.isInteger(i)||i<0||i>24||d.covers?.["c"+i]?.g===d.id)return;
+    const k=d.key[i];if(!/^[rbna]$/.test(k))return;
+    out.covers={...d.covers,["c"+i]:{g:d.id,k}};
+    if(k==="a")next=otherTeam(team).toUpperCase();
+    else{
+      const finished=t=>[...d.key].every((v,j)=>v!==t||(out.covers["c"+j]?.g===d.id&&out.covers["c"+j]?.k===t));
+      if(finished("r"))next="R";
+      else if(finished("b"))next="B";
+      else if(k===team)next=team;
+    }
+  }else if(action!=="pass")return;
+  out.turn=next+rev;return out;
+}
+function renderTurn(){
+  const t=currentTurn(),state=t?.[0],finished=state==="R"||state==="B";
+  $("turnBar").hidden=!game;$("turnBar").dataset.team=state?.toLowerCase()||"";
+  $("teamControls").hidden=role!=="rate"||!t||finished;
+  $("endTurn").disabled=busy||!connected||!canGuess(t);
+  $("turnLabel").textContent=!game?"":finished?TEAM[state.toLowerCase()]+" gewinnt!":t?TEAM[state]+" ist am Zug"+(role==="rate"&&!canGuess(t)&&canUseRoom()?" · Bitte warten":""):startTurn(game.key)?"Bitte Runde zurücksetzen, um die Zugsteuerung zu starten.":"Codekarte zuerst erstellen.";
+}
 const editorSay=t=>{$("editorFeedback").textContent=t};
 const renderEditor=()=>{const n=inputs.filter(e=>e.value.trim()).length;editorSay(n+" von 25 Wörtern eingegeben");$("save").disabled=!connected||busy||n!==25};
 inputs.forEach(e=>e.addEventListener("input",renderEditor));
@@ -272,15 +329,19 @@ try{customPool=validPool(JSON.parse(localStorage.getItem(POOL_KEY)||"[]"))}catch
 // A published list takes precedence over an older device-local list.
 if(embeddedPool.length)customPool=embeddedPool.slice();
 function syncPoolUI({keepOpen=false}={}){
-  $("customPool").value=customPool.join("\n");
-  $("poolCount").textContent=customPool.length?customPool.length+" eigene Begriffe":"Noch keine Wortliste gespeichert";
-  $("randomWords").disabled=customPool.length<25;
-  $("poolSettings").open=keepOpen||customPool.length<25;
+  const host=admitted&&isHost,pool=host?customPool:embeddedPool;
+  $("poolSettings").hidden=!host;
+  $("customPool").value=host?customPool.join("\n"):"";
+  if(!host)$("poolFeedback").textContent="";
+  $("poolCount").textContent=host?(customPool.length?customPool.length+" eigene Begriffe":"Noch keine Wortliste gespeichert"):(pool.length>=25?"Zufälliges Spielfeld verfügbar":"Noch keine veröffentlichte Wortliste");
+  $("randomWords").disabled=pool.length<25;
+  $("poolSettings").open=host&&(keepOpen||customPool.length<25);
   $("deletePool").disabled=!customPool.length;
   $("exportPool").disabled=customPool.length<25;
 }
 function poolSay(t){$("poolFeedback").textContent=t;}
 $("savePool").onclick=()=>{
+  if(!admitted||!isHost)return;
   const parsed=parsePool($("customPool").value);
   if(parsed.invalid.length){poolSay("Bitte prüfe "+parsed.invalid.length+" ungültige Einträge (maximal 30 Zeichen, keine Steuerzeichen oder < >).");return}
   if(parsed.words.length<25){poolSay("Mindestens 25 unterschiedliche Begriffe nötig. Aktuell: "+parsed.words.length+".");return}
@@ -289,6 +350,7 @@ $("savePool").onclick=()=>{
   catch(e){poolSay(customPool.length+" Begriffe nur für diese Sitzung verfügbar; dauerhafte Speicherung ist nicht möglich.");}
 };
 $("deletePool").onclick=()=>{
+  if(!admitted||!isHost)return;
   if(!confirm("Eigene Wortliste von diesem Gerät entfernen?"))return;
   try{localStorage.removeItem(POOL_KEY);}catch(e){poolSay("Dauerhafte Speicherung konnte nicht entfernt werden.");return}
   customPool=embeddedPool.slice();syncPoolUI({keepOpen:true});poolSay(embeddedPool.length?"Lokale Liste entfernt. Die in der Website veröffentlichte Liste ist wieder aktiv.":"Eigene Wortliste entfernt.");
@@ -299,6 +361,7 @@ function serializePool(words){
   return JSON.stringify(words).replace(/</g,"\\u003c");
 }
 $("exportPool").onclick=()=>{
+  if(!admitted||!isHost)return;
   const parsed=parsePool($("customPool").value);
   if(parsed.invalid.length||parsed.words.length<25){poolSay("Bitte zuerst eine gültige Liste mit mindestens 25 Begriffen eingeben.");return}
   try{
@@ -313,8 +376,9 @@ $("exportPool").onclick=()=>{
   }catch(e){poolSay("Der HTML-Export konnte nicht erstellt werden.");}
 };
 function generateWords(){
-  if(customPool.length<25)return [];
-  const pool=customPool.slice();
+  const source=admitted&&isHost?customPool:embeddedPool;
+  if(source.length<25)return [];
+  const pool=source.slice();
   // Partial Fisher-Yates: the first 25 positions form a uniformly sampled set without duplicates.
   for(let i=0;i<25;i++){
     const j=i+Math.floor(Math.random()*(pool.length-i));
@@ -324,7 +388,7 @@ function generateWords(){
 }
 $("randomWords").onclick=()=>{
   const generated=generateWords();
-  if(generated.length!==25){poolSay("Bitte zuerst mindestens 25 unterschiedliche Begriffe speichern.");return}
+  if(generated.length!==25){editorSay("Es ist noch keine Wortliste verfügbar.");return}
   inputs.forEach((e,i)=>e.value=generated[i]);
   $("list").value="";
   renderEditor();
@@ -343,11 +407,11 @@ function render(){
   const chef=role==="chef",done={r:0,b:0},all={r:0,b:0};
   if(game)game.words.forEach((w,i)=>{
     const cov=kind(i),secret=chef?key()[i]||"":"",k=secret||cov,c=document.createElement("button"),t=document.createElement("span");
-    t.textContent=w;t.style.setProperty("--n",Math.max(6,w.length));c.className=k+(chef&&cov?" done":"");c.append(t);
+    t.textContent=w;t.style.setProperty("--n",Math.max(6,w.length));c.className=k+(chef&&cov?" done":"")+(!chef&&cov?" revealed":"");c.append(t);
     if(k){const m=document.createElement("small");m.textContent=(chef&&cov?"✔ ":"")+NAMES[k];c.append(m)}
     if(cov in done)done[cov]++;
     if(key()[i] in all)all[key()[i]]++;
-    c.disabled=busy||!connected;c.setAttribute("aria-label",w+(k?", "+NAMES[k]:""));c.onclick=()=>tap(i,w);
+    c.disabled=busy||!connected||(!chef&&(!canGuess()||!!cov));c.setAttribute("aria-label",w+(k?", "+NAMES[k]:""));c.onclick=()=>tap(i,w);
     b.append(c);
   });
   $("count").textContent=!game?"Noch keine Karten auf dem Tisch."
@@ -356,7 +420,7 @@ function render(){
     :`Abgedeckt: Rot ${done.r}, Blau ${done.b}`;
   $("clear").hidden=!game; $("del").hidden=!game||!isHost;
   $("chefTools").hidden=!chef||!game;
-  $("type").textContent=typing?"Codekarte speichern":"Codekarte abtippen";$("cancelKey").hidden=!typing;refreshConnection();
+  $("type").textContent=typing?"Codekarte speichern":"Codekarte abtippen";$("cancelKey").hidden=!typing;refreshConnection();renderTurn();
 }
 async function tap(i,w){
   if(role==="chef"){
@@ -365,9 +429,8 @@ async function tap(i,w){
     k[i]="nrba"[("nrba".indexOf(k[i])+1)%4];
     draftKey=k.join("");render();return;
   }
-  sel=i;selectedGame=game?.id;$("dlgWord").textContent=w;
-  const known=!!key();
-  $("dlg").querySelectorAll("button").forEach(x=>{const k=x.dataset.k;x.hidden=k==="go"?!known||!!kind(i):"rbna".includes(k)&&k!==""?known:k===""?!kind(i):false});
+  if(!canGuess()||kind(i)||busy||!connected)return;
+  sel=i;selectedGame=game?.id;selectedTurn=currentTurn();$("dlgWord").textContent=w;
   $("dlg").showModal();
 }
 function setRole(r){
@@ -387,7 +450,10 @@ $("type").onclick=async()=>{
     say("Bitte prüfe die Verteilung der Farben (9 / 8 / 7 / 1).");return;
   }
   const changed=game.key!==draftKey;
-  if(changed&&!await write(()=>update(room,{key:draftKey})))return;
+  if(changed){
+    if(Object.keys(covers.raw||{}).length&&!confirm("Neue Codekarte speichern und die bisherige Runde zurücksetzen?"))return;
+    if(!await save({id:Date.now(),words:game.words,key:draftKey}))return;
+  }
   typing=false;draftKey="";draftGame=null;render();say("Codekarte bereit.");
 };
 $("cancelKey").onclick=()=>{typing=false;draftKey="";draftGame=null;render()};
@@ -422,14 +488,17 @@ const token48=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toS
 function localRole(){
   try{const r=localStorage.getItem("role");return r==="chef"||r==="rate"?r:null}catch(e){return null}
 }
-async function setCover(i,k){
-  if(!game||selectedGame!==game.id){say("Die Runde wurde geändert. Bitte Karte erneut wählen.");return}
-  if(kind(i)===k)return;
-  const target=ref(db,`rooms/${code}/covers/c${i}`);
-  await write(()=>k?set(target,{g:game.id,k}):remove(target));
+async function takeTurn(action,i,expectedTurn=currentTurn(),expectedId=game?.id){
+  if(!game||game.id!==expectedId||!canGuess(expectedTurn)||currentTurn()!==expectedTurn){say("Der Zug wurde bereits geändert. Bitte erneut auswählen.");return}
+  const expected={id:game.id,key:game.key,turn:expectedTurn};let committed=false;
+  if(await write(async()=>{
+    const result=await runTransaction(room,d=>nextRoom(d,expected,action,i),{applyLocally:false});
+    committed=result.committed;
+  }))say(committed?"Zug synchronisiert.":"Der Zug wurde bereits geändert. Bitte erneut auswählen.");
 }
-$("dlg").onclick=e=>{const k=e.target.dataset.k;if(k===undefined)return;$("dlg").close();if(k!=="x")setCover(sel,k==="go"?key()[sel]:k)};
-function editing(on){$("editor").hidden=!on;$("play").hidden=on;if(on)renderEditor()}
+$("endTurn").onclick=()=>takeTurn("pass");
+$("dlg").onclick=e=>{const k=e.target.dataset.k;if(k===undefined)return;$("dlg").close();if(k==="go")takeTurn("reveal",sel,selectedTurn,selectedGame)};
+function editing(on){$("editor").hidden=!on;$("play").hidden=on;if(on){syncPoolUI();renderEditor()}}
 
 $("edit").onclick=()=>{if(game&&!confirm("Neue Karten vorbereiten? Die aktuelle Runde bleibt bis zum Speichern erhalten."))return;inputs.forEach(e=>e.value="");$("list").value="";editing(true)};
 $("cancel").onclick=()=>editing(false);
@@ -440,7 +509,8 @@ $("clear").onclick=async()=>{
   await save({...game,id:Date.now()});
 };
 async function save(g){
-  return write(()=>set(room,{id:g.id,words:g.words,key:g.key||""}));
+  const d={id:g.id,words:g.words,key:g.key||""},t=startTurn(d.key);if(t)d.turn=t;
+  return write(()=>set(room,d));
 }
 $("save").onclick=async()=>{
   const words=inputs.map(e=>e.value.trim());
@@ -467,7 +537,7 @@ function gate(message,allowHost=true,retry=false){
   $("hostLogin").hidden=!allowHost;$("retryAccess").hidden=!retry;
   $("pick").hidden=$("play").hidden=$("editor").hidden=true;
   $("share").hidden=$("join").hidden=$("signOutHost").hidden=true;
-  $("invitePanel").hidden=true;
+  $("invitePanel").hidden=true;syncPoolUI();
   $("code").textContent=initialHash.code||"–";say(message);render();
 }
 function armExpiry(){
@@ -520,7 +590,7 @@ function enter(){
   history.replaceState(null,"","#"+code);$("code").textContent=code;
   $("accessGate").hidden=true;$("share").hidden=$("join").hidden=$("signOutHost").hidden=!isHost;
   $("retryAccess").hidden=true;
-  setRole(localRole());armExpiry();
+  syncPoolUI();setRole(localRole());armExpiry();
   offsetUnsub=onValue(ref(db,".info/serverTimeOffset"),snap=>{serverOffset=Number(snap.val())||0;armExpiry()});
   connUnsub=onValue(ref(db,".info/connected"),snap=>{
     connected=snap.val()===true&&canUseRoom();
@@ -529,7 +599,7 @@ function enter(){
   roomUnsub=onValue(room,snap=>{
     if(!canUseRoom())return;
     const d=snap.val();
-    game=d&&Array.isArray(d.words)?{id:d.id,words:d.words.slice(0,25).map(String),key:/^[rbna]{25}$/.test(d.key)?d.key:""}:null;
+    game=d&&Array.isArray(d.words)?{id:d.id,words:d.words.slice(0,25).map(String),key:/^[rbna]{25}$/.test(d.key)?d.key:"",turn:typeof d.turn==="string"?d.turn:null}:null;
     covers={raw:d?.covers};
     for(const [n,v] of Object.entries(d?.covers||{}))covers[n.slice(1)]={g:v.g,k:NAMES[v.k]?v.k:""};
     if(typing&&game?.id!==draftGame){typing=false;draftKey="";draftGame=null;say("Die Runde wurde auf einem anderen Gerät geändert.")}
